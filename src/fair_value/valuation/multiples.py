@@ -9,10 +9,11 @@
 - Normalized EBIT <= 0: EV/Sales replaces EV/EBITDA, peers are restricted to EBIT
   margins within 5 pp of the company's, and the leg is the EV/Sales result alone.
 
-Open choices (defaults until the owner rules, see the session notes): the
-5-name count is of names, before dropping peers without a usable multiple; a
-peer's multiple is usable only when its denominator is positive; a company
-result applies only when its own EPS / EBITDA is positive.
+Readings of the text: the 5-name count is of companies, before dropping peers
+without a usable multiple; a peer's multiple is usable only when its denominator
+is positive; a company result applies only when its own EPS / EBITDA is positive.
+The EV/Sales margin band applies after widening, which doesn't run again (C11).
+A leg left with no value is combined as not positive (C10).
 """
 
 from collections.abc import Sequence

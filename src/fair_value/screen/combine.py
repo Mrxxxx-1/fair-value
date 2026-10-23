@@ -7,8 +7,9 @@
 | Both legs positive, gap <= 25%, Graham not eligible    | 0.60 DCF + 0.40 mult          |
 | Gap > 25%, or either leg not positive                  | lower positive leg, disputed  |
 
-An empty leg (None: e.g. the DCF with normalized EBIT <= 0, C3) counts as not
-positive. With no positive leg there is no fair value. Graham never enters the
+An empty leg (None) counts as not positive: the DCF with normalized EBIT <= 0
+(C3), or a multiples leg with no usable peer multiple or an empty EV/Sales band
+(C10). With no positive leg there is no fair value. Graham never enters the
 blend when the legs disagree.
 """
 

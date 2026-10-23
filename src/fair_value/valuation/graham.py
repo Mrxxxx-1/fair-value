@@ -6,7 +6,8 @@ Eligible only when all hold: normalized EPS positive; book value per share posit
 reported diluted EPS positive in at least 8 of the last 10 fiscal years; goodwill
 and acquired intangibles under half of book equity. A test that can't be evaluated
 from the data (short history, untagged goodwill or intangibles) makes the company
-ineligible, with the reason recorded; the Graham column is then blank.
+ineligible, with the reason recorded; the Graham column is then blank. Untagged
+indefinite-lived intangibles count as 0 when finite-lived ones are tagged (C9).
 """
 
 from collections.abc import Mapping
@@ -22,6 +23,7 @@ from fair_value.valuation.common import NoFairValue, last_n
 class Intangibles:
     value: float
     formula: str
+    note: str | None = None  # set when C9 counts untagged indefinite-lived as 0
 
 
 def intangibles_at(
@@ -31,11 +33,16 @@ def intangibles_at(
     end: date,
 ) -> Intangibles | None:
     """Intangible assets excluding goodwill at `end`: the total tag, else finite-lived +
-    indefinite-lived when both are tagged. None when neither form is complete."""
+    indefinite-lived. C9: when finite-lived is tagged and indefinite-lived isn't, the
+    indefinite-lived part counts as 0, noted (MSFT). Indefinite-lived alone (KO) or
+    nothing tagged (AAPL, XOM) gives None: the test can't be evaluated."""
     if end in total:
         return Intangibles(total[end], "IntangibleAssetsNetExcludingGoodwill")
     if end in finite and end in indefinite:
         return Intangibles(finite[end] + indefinite[end], "finite-lived + indefinite-lived")
+    if end in finite:
+        note = "C9: indefinite-lived intangibles not tagged; counted as 0"
+        return Intangibles(finite[end], "finite-lived", note)
     return None
 
 
@@ -48,6 +55,7 @@ class Graham:
     positive_eps_years: int | None  # of the last 10; None when 10 years aren't available
     intangibles_share: float | None  # (goodwill + intangibles) / book equity
     reasons: tuple[str, ...]  # why it's not eligible
+    notes: tuple[str, ...] = ()
 
 
 def graham(
@@ -97,4 +105,5 @@ def graham(
 
     eligible = not reasons
     value = sqrt(params.graham_multiplier * normalized_eps * bvps) if eligible else None
-    return Graham(eligible, value, normalized_eps, bvps, positive, share, tuple(reasons))
+    notes = (intangibles.note,) if intangibles is not None and intangibles.note else ()
+    return Graham(eligible, value, normalized_eps, bvps, positive, share, tuple(reasons), notes)

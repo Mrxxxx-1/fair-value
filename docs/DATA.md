@@ -102,7 +102,7 @@ FFO per share = FFO / diluted shares
 - This never drops a company or produces `no fair value`.
 - It also applies to companies that have pension plans but tag no consolidated liability (KO). The row records that S4 was applied. yfinance's "current" pension rows aren't used as a fallback: MSFT shows $14.9B there, which looks like accrued compensation, not a pension.
 
-S5–S9 below were decided after the data spike of 2026-10-22 (proposals D1–D6). S10–S12 and the clarifications C1–C6 were decided on 2026-10-22, after the valuation layer was built; C7, C8 and the S10 lease strip on 2026-10-23.
+S5–S9 below were decided after the data spike of 2026-10-22 (proposals D1–D6). S10–S12 and the clarifications C1–C6 were decided on 2026-10-22, after the valuation layer was built; C7, C8 and the S10 lease strip on 2026-10-23, and C9–C11 later that day.
 
 ### S5. EBIT when operating income isn't tagged
 
@@ -204,6 +204,13 @@ Owner rulings where SPEC.md is ambiguous. Code cites them by ID.
 - **C8. Non-positive median margin.**
   - When the seven-year median EBIT margin is not positive, the 0.5×–1.5× guard is skipped. The latest fiscal margin after S8 is kept, and the skip is recorded.
   - Everywhere else, `sustainable margin = min(7-year median, current margin + 2 pp)`. When the normalized margin is positive and the median is not, the sustainable margin is 0. Years 1–2 hold the current margin, and the fade to 0 runs over years 3–10, so the terminal value is 0. The floor is recorded on the row.
+- **C9. Graham with untagged intangibles.**
+  - A Graham test that can't be evaluated from the data makes the company Graham-ineligible, with the reason recorded. This covers fewer than 10 consecutive years of reported EPS, untagged goodwill, and intangibles that can't be built. It is never `no fair value`.
+  - Intangibles excluding goodwill come from `IntangibleAssetsNetExcludingGoodwill`, else finite-lived + indefinite-lived.
+  - When finite-lived intangibles are tagged and indefinite-lived ones are not, the indefinite-lived part counts as 0, with a note (MSFT).
+  - With neither goodwill nor intangibles tagged (AAPL, XOM), or only indefinite-lived trademarks (KO), the company is ineligible. Trademarks alone are only part of indefinite-lived intangibles.
+- **C10. Multiples leg with no value.** When no peer has a usable multiple, or the EV/Sales margin band is empty, the multiples leg has no value and combines as not positive. With a positive DCF, the fair value is the DCF alone, status `disputed`. With no positive leg, the result is `no fair value`.
+- **C11. EV/Sales peers.** The 5 pp EBIT-margin band is applied after the peer set is widened (sub-industry → industry → sector on the 5-name count). Widening doesn't run again when the band leaves fewer than 5 peers.
 
 ## Caching and keys
 

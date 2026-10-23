@@ -100,9 +100,22 @@ class TestIntangibles:
         i = intangibles_at({}, {LAST: 0.5}, {LAST: 12.5}, LAST)
         assert i is not None and (i.value, i.formula) == (13.0, "finite-lived + indefinite-lived")
 
-    def test_one_part_alone_is_incomplete(self):
+    def test_indefinite_alone_is_incomplete(self):
         # KO FY2025 tags only indefinite-lived trademarks
         assert intangibles_at({}, {}, {LAST: 12.5}, LAST) is None
+
+    def test_finite_alone_counts_indefinite_as_zero(self):
+        # C9 (MSFT): finite-lived 18.6 tagged, indefinite-lived not → 18.6 + 0
+        i = intangibles_at({}, {LAST: 18.6}, {}, LAST)
+        assert i is not None and (i.value, i.formula) == (18.6, "finite-lived")
+        assert i.note is not None and i.note.startswith("C9")
+        g = run(intangibles=i)
+        assert g.notes == (i.note,)
+        assert g.intangibles_share == pytest.approx(0.286)  # (10 + 18.6) / 100
+        assert g.eligible
+
+    def test_nothing_tagged(self):
+        assert intangibles_at({}, {}, {}, LAST) is None
 
 
 def values(f, concept):
@@ -123,6 +136,35 @@ def test_nvda_fixture(facts):
     assert g.positive_eps_years == 10
     assert g.intangibles_share == pytest.approx(24_138 / 157_293)
     assert g.eligible
+
+
+def test_msft_fixture_c9(facts):
+    f = facts("MSFT")
+    end = date(2026, 6, 30)
+    i = intangibles_at(
+        values(f, "intangibles"),
+        values(f, "intangibles_finite"),
+        values(f, "intangibles_indefinite"),
+        end,
+    )
+    assert i is not None
+    assert i.value == pytest.approx(18_610e6, rel=1e-3)  # FiniteLivedIntangibleAssetsNet FY2026
+    assert i.note is not None
+
+
+@pytest.mark.parametrize(
+    ("ticker", "end"), [("AAPL", date(2025, 9, 27)), ("XOM", date(2025, 12, 31))]
+)
+def test_aapl_xom_have_neither_goodwill_nor_intangibles(facts, ticker, end):
+    f = facts(ticker)
+    assert end not in values(f, "goodwill")
+    i = intangibles_at(
+        values(f, "intangibles"),
+        values(f, "intangibles_finite"),
+        values(f, "intangibles_indefinite"),
+        end,
+    )
+    assert i is None
 
 
 def test_ko_fixture_intangibles_incomplete(facts):

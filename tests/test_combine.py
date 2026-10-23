@@ -48,6 +48,17 @@ def test_empty_dcf_leg_counts_as_not_positive():
     assert c.reason == "DCF leg not positive"
 
 
+def test_empty_multiples_leg_gives_a_disputed_dcf_value():
+    # C10: no peer multiple or empty EV/Sales band → the DCF alone, when positive
+    c = combine_operating(120.0, None, 90.0, P)
+    assert (c.status, c.value, c.weights) == ("disputed", 120.0, {"DCF": 1.0})
+    assert c.reason == "multiples leg not positive"
+
+
+def test_both_legs_empty():
+    assert combine_operating(None, None, None, P).status == "no fair value"
+
+
 def test_no_positive_leg():
     c = combine_operating(None, -5.0, None, P)
     assert (c.status, c.value) == ("no fair value", None)

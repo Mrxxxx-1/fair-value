@@ -143,6 +143,20 @@ class TestEvSales:
         assert m.value == pytest.approx(18.0)
         assert list(m.per_share) == ["EV/Sales"]
 
+    def test_band_applies_after_widening(self):
+        # C11: 3 sub-industry names → widened to the industry (6 names); the band then
+        # keeps 2 of them, and widening doesn't run again.
+        universe = [peer(t, ev_sales=9.0, margin=0.25) for t in "ABC"] + [
+            peer("X", ev_sales=1.0, margin=-0.03, sub="Brewers"),
+            peer("Y", ev_sales=3.0, margin=0.01, sub="Brewers"),
+            peer("Z", ev_sales=9.0, margin=0.30, sub="Distillers & Vintners"),
+        ]
+        m = run(universe, ebit=-2.0, margin=-0.02)
+        assert m.peer_set.level == "industry"
+        assert m.peers_used["EV/Sales"] == ("X", "Y")
+        # median 2 x 100 = 200 → (200 - 20) / 10 = 18
+        assert m.value == pytest.approx(18.0)
+
     def test_band_edge_is_inside(self):
         universe = [peer(t, ev_sales=1.5, margin=0.05) for t in "ABCDE"]
         m = run(universe, ebit=0.0, margin=0.0)  # EBIT 0 counts as not positive
