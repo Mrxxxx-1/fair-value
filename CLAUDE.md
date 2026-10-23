@@ -9,15 +9,22 @@ Screens the S&P 500 for stocks trading at least 25% below a computed fair value,
 ## Commands
 
 ```bash
-uv sync                      # install
-uv run ruff format .         # format
-uv run ruff check --fix .    # lint
-uv run pyright               # type check
-uv run pytest                # tests (offline)
-uv run fv run                # full screen → reports/<date>/index.html
+uv sync                              # install
+uv run python scripts/check.py       # all checks: format, lint, pyright, pytest
+uv run python scripts/check.py --fix # same, after formatting and safe lint fixes
+uv run pytest -m live                # network tests only (real providers)
+uv run fv run                        # full screen → reports/<date>/index.html
 ```
 
-"Done" means format, lint, pyright and pytest all pass.
+"Done" means `scripts/check.py` passes.
+
+## Feedback loop
+
+These run automatically from `.claude/settings.json`. Don't bypass them.
+
+- **After every Write/Edit of a `.py` file**, ruff formats it and applies safe lint fixes. Anything left comes back to you as an error. Fix it before moving on.
+- **When you try to finish**, if any `.py`, `pyproject.toml` or `uv.lock` has uncommitted changes, `scripts/check.py` runs. A failure blocks the stop and hands you the output. Fix the code, not the test. After 3 blocks in a row you're allowed to stop, and the user sees the failure.
+- **After changing a formula, threshold, routing rule, quality gate or data substitution**, run the `spec-reviewer` subagent and address its findings before calling the work done. Lint and tests can't tell whether the code matches the spec; the reviewer checks that.
 
 ## Layout
 
