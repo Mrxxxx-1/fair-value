@@ -4,7 +4,18 @@ Screens the S&P 500 for stocks trading at least 25% below a computed fair value,
 
 - **The spec is the source of truth:** [docs/SPEC.md](docs/SPEC.md). Every formula, threshold and parameter comes from it. Don't invent or "improve" a rule. If the spec is ambiguous or a rule can't be met with the data, stop and ask.
 - **Data sources and known gaps:** [docs/DATA.md](docs/DATA.md). Check it before fetching anything. Annual history comes from SEC EDGAR company facts. Prices, trailing quarters and estimates come from yfinance.
-- **Data substitutions S1–S4** in DATA.md override SPEC.md where they conflict (2-year consensus with fade from year 3, A yield = ^TNX + 1%, synthetic FFO, missing pensions/leases = 0). Cite the ID in code and on output rows.
+- **Data substitutions S1–S9** in DATA.md override SPEC.md where they conflict:
+  - S1: 2-year consensus, with the fade starting in year 3
+  - S2: A yield = ^TNX + 1%
+  - S3: synthetic FFO
+  - S4: missing pensions and leases = 0
+  - S5: EBIT = pretax + interest when operating income isn't tagged
+  - S6: interest from yfinance, else implied
+  - S7: basic shares when diluted isn't tagged
+  - S8: which one-offs to remove depends on the EBIT base
+  - S9: minority interest from the tag, else derived, else 0
+
+  Cite the ID in code and on output rows. The EDGAR handling rules in DATA.md (CIK overrides, unit preference, tag fallbacks) are mandatory too.
 
 ## Commands
 

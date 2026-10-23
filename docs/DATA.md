@@ -10,51 +10,58 @@ Maps every input in [SPEC.md](SPEC.md) to where it comes from. All sources are f
 
 Status key:
 
-- **ok**: expected to be available.
-- **partial**: available, with less detail than the spec asks for.
-- **gap**: not available from these sources. Needs a decision (see Open decisions).
-
-"Expected" means it hasn't been verified yet. The first build step is a data spike over ~10 tickers (including one financial, one utility and one REIT) that confirms each row and updates this table.
+- **verified**: confirmed by the data spike of 2026-10-22 (11 tickers, see [tests/fixtures/README.md](../tests/fixtures/README.md)).
+- **verified, with rule**: available, but only with a handling rule or a substitution (S1–S9) below.
+- **partial**: available for some companies, with no rule yet for the rest.
 
 ## Input map
 
 | Spec input | Used by | Source | Status |
 |---|---|---|---|
-| S&P 500 constituents, GICS sector / sub-industry, CIK | Universe, routing, peer sets | Wikipedia table, cached per run | ok |
+| S&P 500 constituents, GICS sector / sub-industry, CIK | Universe, routing, peer sets | Wikipedia table: 503 rows, 11 sectors, 126 sub-industries, `CIK` column present | verified, with rule (CIK overrides) |
 | GICS industry (middle level, for peer widening) | Peer sets | Not in the Wikipedia table; derive from a GICS sub-industry → industry map | partial |
-| Latest close, share class | Price | yfinance price history | ok |
-| 5-year monthly beta vs S&P 500 | Cost of equity | Compute from 60 monthly returns of ticker and `^GSPC` (yfinance) | ok |
-| 10-year Treasury yield | Cost of equity | yfinance `^TNX`, quoted in percent (4.25 = 4.25%), so divide by 100. Fail the run if the result is outside 0.5%–10%, which catches a change in quote scale | ok |
-| A-rated corporate bond yield | Cost of debt floor | `^TNX` yield + 1.00% fixed spread, or the `--a-rated-yield` override (S2) | ok |
-| Annual revenue, EBIT, net income, tax, interest, D&A (10+ years) | 7-year medians, 5-year tax rate | EDGAR company facts | ok |
-| Annual book equity, debt, cash, goodwill, intangibles | ROE, invested capital, capital structure, Graham | EDGAR company facts | ok |
-| Market equity history (for 5-year average capital structure) | WACC weights | yfinance year-end price × EDGAR shares outstanding | ok |
-| 10 years of reported diluted EPS | Graham eligibility | EDGAR `EarningsPerShareDiluted` | ok |
-| 7-year dividend per share history | Utility DDM growth | EDGAR `CommonStockDividendsPerShareDeclared`, falling back to yfinance dividend history | ok |
-| Trailing four quarters | Latest revenue, TTM figures | yfinance quarterly financials (EDGAR quarterly facts as a cross-check) | ok |
-| Non-recurring gains and charges | Normalized EBIT | yfinance `Total Unusual Items` / `Special Income Charges`. Not consistently tagged in XBRL | partial |
-| Diluted shares, 3-year share growth | Per-share, quality gate | EDGAR `WeightedAverageNumberOfDilutedSharesOutstanding` | ok |
-| Minority interests | EV → equity bridge | EDGAR `MinorityInterest` | ok |
-| Lease liabilities | EV → equity bridge | EDGAR `OperatingLeaseLiability`; 0 when missing (S4) | ok |
-| Unfunded pensions | EV → equity bridge | EDGAR `DefinedBenefitPlanFundedStatusOfPlan` (negative = unfunded); 0 when missing (S4) | ok |
-| Consensus revenue growth, years 1–2 | DCF horizon | yfinance analyst revenue estimates (current and next fiscal year); 5-year CAGR fallback (S1) | ok |
-| Next year's dividend per share | Utility DDM | yfinance forward dividend | ok |
-| FFO per share, latest + 5-year average | REIT model | Synthetic FFO from EDGAR line items (S3) | ok |
+| Latest close, share class | Price | yfinance price history. Wikipedia symbols use `.` (`BRK.B`, `BF.B`); yfinance uses `-` | verified, with rule |
+| 5-year monthly beta vs S&P 500 | Cost of equity | Compute from 60 monthly returns of ticker and `^GSPC` (yfinance gives 72 months for 6 years) | verified |
+| 10-year Treasury yield | Cost of equity | yfinance `^TNX`, quoted in percent (4.953 on 2026-10-22 = 4.953%), so divide by 100. Fail the run if the result is outside 0.5%–10% | verified |
+| A-rated corporate bond yield | Cost of debt floor | `^TNX` yield + 1.00% fixed spread, or the `--a-rated-yield` override (S2) | verified |
+| Annual revenue (10+ years) | 7-year medians, growth | EDGAR, 7 tags in priority order; 17–19 years for every mature sample company | verified, with rule (tag fallbacks) |
+| Annual EBIT | Normalization, coverage | EDGAR `OperatingIncomeLoss`. **XOM never tags it; JNJ stopped after 2014** | verified, with S5 |
+| Annual net income, pretax income, income tax | ROE, tax rate | EDGAR; 16–19 years | verified |
+| Annual interest expense | Cost of debt, coverage gate | EDGAR. **AAPL stops after FY2023; CAT has none** (custom tag). yfinance has CAT for 4 years, AAPL only through FY2023 | verified, with S6 |
+| Annual D&A | EBITDA | EDGAR. MSFT tags only `Depreciation` + `AmortizationOfIntangibleAssets` | verified, with rule (D&A from parts) |
+| Annual book equity, debt, cash, goodwill, intangibles | ROE, invested capital, capital structure, Graham | EDGAR; 18–23 years of equity. JNJ and CAT tag equity only including NCI | verified, with rule (equity incl. NCI) |
+| Market equity history (for 5-year average capital structure) | WACC weights | yfinance year-end price × EDGAR shares | verified |
+| 10 years of reported diluted EPS | Graham eligibility | EDGAR `EarningsPerShareDiluted`: 17–19 years for every mature sample company | verified |
+| 7-year dividend per share history | Utility DDM growth | EDGAR `CommonStockDividendsPerShareDeclared` / `...CashPaid` (16–20 years); yfinance dividend history goes back to the 1960s for old payers | verified |
+| Trailing four quarters | Latest revenue, TTM figures | yfinance quarterly income statement: 5–6 quarters | verified |
+| Non-recurring gains and charges | Normalized EBIT | yfinance `Special Income Charges` / `Total Unusual Items`. **Missing for AAPL and XOM** | verified, with S8 |
+| Diluted shares, 3-year share growth | Per-share, quality gate | EDGAR `WeightedAverageNumberOfDilutedSharesOutstanding`. **XOM tags only basic shares after 2013** | verified, with S7 |
+| Minority interests | EV → equity bridge | EDGAR `MinorityInterest`. Not tagged by companies that have none (AAPL, MSFT, NVDA, JPM) | verified, with S9 |
+| Lease liabilities | EV → equity bridge | EDGAR `OperatingLeaseLiability`, 5–11 years (ASC 842 started in 2019); 0 when missing (S4) | verified |
+| Unfunded pensions | EV → equity bridge | EDGAR net pension liability tags (see rules). Tagged by XOM, JNJ, DUK, JPM, CAT, KVUE; **not by KO**, which has plans; 0 when missing (S4) | verified, with S4 |
+| Consensus revenue growth, years 1–2 | DCF horizon | yfinance `revenue_estimate` rows `0y` and `+1y`, present for all 11 tickers; 5-year CAGR fallback (S1) | verified |
+| Next year's dividend per share | Utility DDM | yfinance `info["dividendRate"]`, present for all 11 tickers | verified |
+| FFO per share, latest + 5-year average | REIT model | Synthetic FFO from EDGAR (S3). PLD tags gains on property sales only through 2018, so recent years use the `net income + D&A` form | verified, with S3 |
 
 ## EDGAR handling rules
 
 - **User-Agent is required.** SEC rejects requests without a descriptive User-Agent that includes contact details. It comes from the `SEC_USER_AGENT` env var (e.g. `fair-value your@email`) and is never hard-coded.
 - **Rate limit:** at most 10 requests per second. One company-facts file per company per run date, about 500 requests a run, all cached.
-- **Ticker → CIK:** from the Wikipedia table, cross-checked with `https://www.sec.gov/files/company_tickers.json`.
-- **Annual values only** for history: facts with `form` 10-K (or 10-K/A) and `fp` = `FY`, with a duration of about one year.
-- **Restatements:** when several filings report the same fiscal year, take the value from the most recent filing.
-- **Tag fallbacks:** companies use different tags for the same concept. Each concept has an ordered list of tags, and the first tag present for a given year wins. For example, revenue is `Revenues`, then `RevenueFromContractWithCustomerExcludingAssessedTax`, then `SalesRevenueNet`. The lists live in one module (`data/edgar_tags.py`), and the tag used is recorded per value.
-- **Fiscal years** are aligned by fiscal year end date, not calendar year.
-- **History length:** XBRL data starts around 2009–2011, which leaves 10+ fiscal years for every name that has filed since then. A recent IPO or spin-off with fewer years than a rule needs gets `no fair value` for that rule, with the reason recorded.
+- **Ticker → CIK:** from the Wikipedia table, cross-checked with `https://www.sec.gov/files/company_tickers.json`, then a hand-kept **CIK override** table. Both sources can point at a new holding company whose filings have no history. Found so far: XOM → 2115436 (ExxonMobil Holdings Corp, 94 tags, no 10-K) while the history is under 34088 (Exxon Mobil Corp, still filing). Any company whose mapped CIK yields fewer than 3 annual years is flagged for review.
+- **Annual values only** for history: facts from 10-K / 10-K/A / 10-KT filings. Duration items must span 350–380 days, which keeps 52/53-week years and drops quarterly comparatives. Instant items (balance sheet) are keyed by date.
+- **Units:** pick `USD`, then `USD/shares`, then `shares`. Some tags carry more than one unit, and the first one listed isn't always the right one.
+- **Restatements:** when several filings report the same fiscal year end, take the value from the most recent filing.
+- **Tag fallbacks:** companies use different tags for the same concept, and change tags over time (KO: `SalesRevenueGoodsNet` until 2017, then `Revenues`). Each concept has an ordered tag list, and the first tag with a value for a given year wins. The lists live in `data/edgar_tags.py`, starting from `CONCEPTS` in `scripts/data_spike.py`, and the tag used is recorded per value.
+- **D&A from parts:** when no combined D&A tag exists, D&A = `Depreciation` + `AmortizationOfIntangibleAssets` (MSFT).
+- **Equity including NCI:** when only `StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest` is tagged (JNJ, CAT), book equity = that − `MinorityInterest`.
+- **Pension liability:** `PensionAndOtherPostretirementDefinedBenefitPlansLiabilitiesNoncurrent`, then `DefinedBenefitPensionPlanLiabilitiesNoncurrent`, then `DefinedBenefitPlanFundedStatusOfPlan` (negated: a negative funded status is an unfunded liability). Most funded-status data is only in dimensional facts, which company facts leave out.
+- **Fiscal years** are aligned by fiscal year end date, not calendar year (AAPL ends in September, MSFT in June, NVDA in late January).
+- **History length:** XBRL data starts in 2007–2009 for the sample, which leaves 17–19 fiscal years. A recent IPO or spin-off with fewer years than a rule needs gets `no fair value` for that rule, with the reason recorded. KVUE has 4–5 years, which is enough for 3-year share growth and not for 7-year medians.
+- **yfinance noise:** yfinance 1.7.0 emits pandas deprecation warnings on every call. They're harmless; silence them in the data module rather than letting them flood logs.
 
 ## Data substitutions
 
-Decided by the project owner. **Where a substitution conflicts with SPEC.md, the substitution wins.** Everything else in SPEC.md still applies. Every substitution used on a company is recorded in that company's output row by its ID (S1–S4).
+Decided by the project owner. **Where a substitution conflicts with SPEC.md, the substitution wins.** Everything else in SPEC.md still applies. Every substitution used on a company is recorded in that company's output row by its ID (S1–S9).
 
 Long history (7-year medians, 10-year EPS, 5-year averages) comes from EDGAR company facts, so the spec's history requirements stand as written.
 
@@ -88,6 +95,54 @@ FFO per share = FFO / diluted shares
 
 - An unreported unfunded pension or lease liability counts as 0 in the EV → equity bridge.
 - This never drops a company or produces `no fair value`.
+- It also applies to companies that have pension plans but tag no consolidated liability (KO). The row records that S4 was applied. yfinance's "current" pension rows aren't used as a fallback: MSFT shows $14.9B there, which looks like accrued compensation, not a pension.
+
+S5–S9 below were decided after the data spike of 2026-10-22 (proposals D1–D6).
+
+### S5. EBIT when operating income isn't tagged
+
+- When `OperatingIncomeLoss` has no value for a year, `EBIT = pretax income + interest expense` for that year, from EDGAR. XOM uses it for every year, JNJ from 2015 on.
+- Where both exist, this proxy runs about 3–8% above reported operating income, because it includes non-operating items (KO: 28%, from bottler equity income). S8 removes the one-offs, and the 0.5×–1.5× median guard limits the rest.
+- If interest expense is also missing, S6's implied interest is used, and the row records both substitutions.
+
+### S6. Interest expense not reported
+
+Order of sources:
+
+1. EDGAR interest expense tags.
+2. yfinance `Interest Expense` (covers CAT, whose interest is in a custom XBRL tag; 4 years).
+3. **Implied interest** = A-rated yield (S2) × average interest-bearing debt (AAPL after FY2023).
+
+Implied interest is used for both cost of debt (which then equals the A-yield floor) and the interest-coverage gate. It can overstate coverage for a junk-rated borrower that doesn't report interest; such companies almost always report it.
+
+### S7. Diluted shares not tagged
+
+- When `WeightedAverageNumberOfDilutedSharesOutstanding` has no value for a year, use `WeightedAverageNumberOfSharesOutstandingBasic`, recorded on the row. XOM tags only basic shares after 2013. Its basic count matches net income ÷ diluted EPS to within 0.05%.
+- This undercounts by the dilution, about 1% at worst in the sample (NVDA). Backing out net income ÷ diluted EPS was rejected: EPS is rounded to the cent, so it missed by 2.5% for NVDA in 2023.
+
+### S8. Removing non-recurring items depends on the EBIT base
+
+yfinance's `Total Unusual Items` = `Special Income Charges` (restructuring, impairments, write-offs: inside operating income) + `Gain On Sale Of Security` (below operating income).
+
+| EBIT base | Remove |
+|---|---|
+| Reported `OperatingIncomeLoss` | `Special Income Charges` only |
+| Pretax + interest (S5) | `Total Unusual Items` |
+| Rows missing from yfinance (AAPL; XOM) | Nothing |
+
+- Example: removing `Total Unusual Items` from MSFT's operating income would cut it 3.7% for a $5.9B securities gain that was never in it.
+- The amount removed is recorded. The spec's 0.5×–1.5× median guard still runs after this step.
+- Energy, materials, semiconductors and automobiles use the 7-year median margin and never reach this step (XOM).
+
+### S9. Minority interest not tagged
+
+Order of sources:
+
+1. EDGAR `MinorityInterest`.
+2. `StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest − StockholdersEquity`, when both are tagged. This matched the tag exactly for XOM, KO, DUK and PLD.
+3. 0 (an extension of S4). This is correct for AAPL, MSFT, NVDA, JPM and KVUE, which have none.
+
+The source used is recorded on the row. JNJ tags equity only including NCI and has no `MinorityInterest` value, so it gets 0, and its small NCI stays in book equity.
 
 ## Caching and keys
 
