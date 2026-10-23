@@ -11,7 +11,7 @@ Maps every input in [SPEC.md](SPEC.md) to where it comes from. All sources are f
 Status key:
 
 - **verified**: confirmed by the data spike of 2026-10-22 (11 tickers, see [tests/fixtures/README.md](../tests/fixtures/README.md)).
-- **verified, with rule**: available, but only with a handling rule or a substitution (S1–S9) below.
+- **verified, with rule**: available, but only with a handling rule or a substitution (S1–S12) below.
 - **partial**: available for some companies, with no rule yet for the rest.
 
 ## Input map
@@ -29,7 +29,7 @@ Status key:
 | Annual net income, pretax income, income tax | ROE, tax rate | EDGAR; 16–19 years | verified |
 | Annual interest expense | Cost of debt, coverage gate | EDGAR. **AAPL stops after FY2023; CAT has none** (custom tag). yfinance has CAT for 4 years, AAPL only through FY2023 | verified, with S6 |
 | Annual D&A | EBITDA | EDGAR. MSFT tags only `Depreciation` + `AmortizationOfIntangibleAssets` | verified, with rule (D&A from parts) |
-| Annual book equity, debt, cash, goodwill, intangibles | ROE, invested capital, capital structure, Graham | EDGAR; 18–23 years of equity. JNJ and CAT tag equity only including NCI | verified, with rule (equity incl. NCI) |
+| Annual book equity, debt, cash, goodwill, intangibles | ROE, invested capital, capital structure, Graham | EDGAR; 18–23 years of equity. JNJ and CAT tag equity only including NCI. Debt and cash: several overlapping tags, with a yfinance fallback | verified, with rule (equity incl. NCI), S10, S11 |
 | Market equity history (for 5-year average capital structure) | WACC weights | yfinance year-end price × EDGAR shares | verified |
 | 10 years of reported diluted EPS | Graham eligibility | EDGAR `EarningsPerShareDiluted`: 17–19 years for every mature sample company | verified |
 | 7-year dividend per share history | Utility DDM growth | EDGAR `CommonStockDividendsPerShareDeclared` / `...CashPaid` (16–20 years); yfinance dividend history goes back to the 1960s for old payers | verified |
@@ -37,6 +37,7 @@ Status key:
 | Non-recurring gains and charges | Normalized EBIT | yfinance `Special Income Charges` / `Total Unusual Items`. **Missing for AAPL and XOM** | verified, with S8 |
 | Diluted shares, 3-year share growth | Per-share, quality gate | EDGAR `WeightedAverageNumberOfDilutedSharesOutstanding`. **XOM tags only basic shares after 2013** | verified, with S7 |
 | Minority interests | EV → equity bridge | EDGAR `MinorityInterest`. Not tagged by companies that have none (AAPL, MSFT, NVDA, JPM) | verified, with S9 |
+| Interest income | Normalized EPS (net interest) | EDGAR interest-income tags, else yfinance `Interest Income` | verified, with S12 |
 | Lease liabilities | EV → equity bridge | EDGAR `OperatingLeaseLiability`, 5–11 years (ASC 842 started in 2019); 0 when missing (S4) | verified |
 | Unfunded pensions | EV → equity bridge | EDGAR net pension liability tags (see rules). Tagged by XOM, JNJ, DUK, JPM, CAT, KVUE; **not by KO**, which has plans; 0 when missing (S4) | verified, with S4 |
 | Consensus revenue growth, years 1–2 | DCF horizon | yfinance `revenue_estimate` rows `0y` and `+1y`, present for all 11 tickers; 5-year CAGR fallback (S1) | verified |
@@ -56,7 +57,7 @@ Status key:
 - **Equity including NCI:** when only `StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest` is tagged (JNJ, CAT), book equity = that − `MinorityInterest`.
 - **Pension liability:** `PensionAndOtherPostretirementDefinedBenefitPlansLiabilitiesNoncurrent`, then `DefinedBenefitPensionPlanLiabilitiesNoncurrent`, then `DefinedBenefitPlanFundedStatusOfPlan`. The funded status is negated and floored at 0: a negative funded status is an unfunded liability, and an overfunded plan (JPM: +$8.9B) counts as 0, because SPEC.md's bridge deducts *unfunded* pensions only. Most funded-status data is only in dimensional facts, which company facts leave out.
 - **CIK review flags:** a company is flagged, not dropped, when SEC's ticker map is missing it, when the map and Wikipedia disagree on its CIK, or when its mapped CIK has fewer than 3 annual years of history.
-- **Interest-bearing debt (for the valuation layer):** `LongTermDebt` often already includes the current portion, so don't add `LongTermDebtCurrent` on top of it. Settle the debt formula, and test it on the fixtures, when the bridge is built.
+- **Interest-bearing debt:** `LongTermDebt` already includes the current portion, and `DebtCurrent` includes current maturities and short-term borrowings, so the tags are combined by formula, never by adding everything that's tagged. See S10.
 - **Fiscal years** are aligned by fiscal year end date, not calendar year (AAPL ends in September, MSFT in June, NVDA in late January).
 - **History length:** XBRL data starts in 2007–2009 for the sample, which leaves 17–19 fiscal years. A recent IPO or spin-off with fewer years than a rule needs gets `no fair value` for that rule, with the reason recorded. KVUE has 4–5 years, which is enough for 3-year share growth and not for 7-year medians.
 - **yfinance noise:** yfinance 1.7.0 emits pandas deprecation warnings on every call. They're harmless; silence them in the data module rather than letting them flood logs.
@@ -64,7 +65,7 @@ Status key:
 
 ## Data substitutions
 
-Decided by the project owner. **Where a substitution conflicts with SPEC.md, the substitution wins.** Everything else in SPEC.md still applies. Every substitution used on a company is recorded in that company's output row by its ID (S1–S9).
+Decided by the project owner. **Where a substitution conflicts with SPEC.md, the substitution wins.** Everything else in SPEC.md still applies. Every substitution used on a company is recorded in that company's output row by its ID (S1–S12).
 
 Long history (7-year medians, 10-year EPS, 5-year averages) comes from EDGAR company facts, so the spec's history requirements stand as written.
 
@@ -100,7 +101,7 @@ FFO per share = FFO / diluted shares
 - This never drops a company or produces `no fair value`.
 - It also applies to companies that have pension plans but tag no consolidated liability (KO). The row records that S4 was applied. yfinance's "current" pension rows aren't used as a fallback: MSFT shows $14.9B there, which looks like accrued compensation, not a pension.
 
-S5–S9 below were decided after the data spike of 2026-10-22 (proposals D1–D6).
+S5–S9 below were decided after the data spike of 2026-10-22 (proposals D1–D6). S10–S12 and the clarifications C1–C6 were decided on 2026-10-22, after the valuation layer was built.
 
 ### S5. EBIT when operating income isn't tagged
 
@@ -148,6 +149,51 @@ Order of sources:
 3. 0 (an extension of S4). This is correct for AAPL, MSFT, NVDA, JPM and KVUE, which have none.
 
 The source used is recorded on the row. JNJ tags equity only including NCI and has no `MinorityInterest` value, so it gets 0, and its small NCI stays in book equity.
+
+### S10. Interest-bearing debt
+
+The spike missed tag changes. XOM moved to `LongTermDebtAndCapitalLeaseObligations` after 2017, KO to the `...AndCapitalLeaseObligations` pair after 2023, and KVUE reports only `DebtLongtermAndShorttermCombinedAmount`. CAT tags no current maturities in us-gaap. For each balance-sheet date, in order:
+
+1. The first complete EDGAR formula:
+   - a total-debt tag (`DebtLongtermAndShorttermCombinedAmount`, `DebtAndCapitalLeaseObligations`);
+   - long-term noncurrent + `DebtCurrent`;
+   - `LongTermDebt` + short-term borrowings;
+   - long-term noncurrent + current maturities + short-term borrowings.
+
+   Short-term borrowings are `ShortTermBorrowings`, or else the sum of whichever of `CommercialPaper` and `OtherShortTermBorrowings` / `ShortTermBankLoansAndNotesPayable` are tagged.
+2. A residual only where an aggregate tag is a documented superset of the known part and the residual is ≥ 0: `LongTermDebt + (DebtCurrent − current maturities)`.
+3. Otherwise yfinance balance-sheet `Total Debt` (re-keyed to the EDGAR fiscal-year end) replaces the **whole** balance. It is never added to a partial EDGAR sum. yfinance includes finance-lease obligations, and for some companies (NVDA, AAPL before FY2024) operating leases too.
+4. Otherwise, when long-term debt is tagged, a missing short-term piece counts as 0, and the piece is named on the row. With no long-term debt in EDGAR or yfinance there is no debt value, so the result is `no fair value`.
+
+Never compute `missing part = total − known part` from overlapping tags: finance leases would be counted twice. The formula used is recorded on each value.
+
+### S11. Cash includes short-term investments
+
+"Cash" in net debt, excess cash and the net-cash test means cash, cash equivalents and short-term marketable securities. In order:
+
+1. EDGAR `CashCashEquivalentsAndShortTermInvestments`.
+2. EDGAR cash and equivalents + `ShortTermInvestments` / `MarketableSecuritiesCurrent` / `AvailableForSaleSecuritiesDebtSecuritiesCurrent`.
+3. yfinance `Cash Cash Equivalents And Short Term Investments`. NVDA FY2026 tags no current securities.
+4. Cash and equivalents alone, with a note on the row.
+
+### S12. Net interest in normalized EPS
+
+- `net interest = interest expense − interest income`, signed. `after-tax net interest = net interest × (1 − tax rate)`, not floored at zero.
+- Interest expense is the S6 series. Cost of debt and interest coverage stay on **gross** interest expense.
+- Interest income comes from EDGAR (`InvestmentIncomeInterest`, `InterestIncomeOther`, `InvestmentIncomeInterestAndDividend`), or else yfinance `Interest Income`. If both are missing, it counts as 0 and the row says so. This zero is provisional; the owner hasn't ruled on it yet. Not for financials.
+
+## Clarifications of SPEC.md
+
+Owner rulings where SPEC.md is ambiguous. Code cites them by ID.
+
+- **C1. Margin and ROIC fade schedule.** The normalized EBIT margin and the starting ROIC are held flat in years 1–2. Both fade in a straight line over years 3–10, reaching the sustainable margin and `WACC + 1%` in year 10.
+- **C2. "Current margin"** in the sustainable-margin cap is the latest reported fiscal EBIT margin after S8's one-off removal, on the same period basis as normalized EBIT. `sustainable margin = min(7-year median, current margin + 2 pp)`. It is computed for sector-rule companies too.
+- **C3. Non-positive DCF.**
+  - With normalized EBIT ≤ 0, the DCF leg is empty, not `no fair value`. When combining, a positive other leg becomes the fair value with status `disputed`.
+  - With invested capital ≤ 0 and positive NOPAT, ROIC is `WACC + 1%` from year 1, so the reinvestment rate is growth / (WACC + 1%). Historical `(CapEx − D&A) / NOPAT` is not used.
+- **C4. Consensus base.** Growth rates come from the consensus provider's own baseline (FY1 over its year-ago revenue). They are applied to the latest EDGAR fiscal-year revenue. A consensus dollar figure is never divided by an EDGAR figure.
+- **C5. Sensitivity grid.** Cells are not clamped at the base-case WACC floor, so a company at the 6.5% floor still shows a distinct −1 pt column. A cell needs `WACC > terminal growth + 0.5%`; otherwise it is blank.
+- **C6. Semiconductors** for the median-margin rule means GICS industry 453010: both Semiconductor Materials & Equipment and Semiconductors.
 
 ## Caching and keys
 

@@ -166,6 +166,26 @@ def non_recurring_items(
     return align_to_fiscal_ends(statement_row(raw.income_annual, row), fiscal_ends)
 
 
+def total_debt(raw: YfRaw, fiscal_ends: Iterable[date]) -> dict[date, float]:
+    """Balance-sheet `Total Debt` by EDGAR fiscal-year end: S10's fallback, used to
+    replace an incomplete EDGAR debt balance as a whole. It includes finance (and for
+    some companies operating) lease obligations."""
+    return align_to_fiscal_ends(statement_row(raw.balance_annual, "Total Debt"), fiscal_ends)
+
+
+def cash_and_short_term_investments(raw: YfRaw, fiscal_ends: Iterable[date]) -> dict[date, float]:
+    """Balance-sheet cash, equivalents and short-term investments by EDGAR fiscal-year
+    end: S11's fallback."""
+    row = "Cash Cash Equivalents And Short Term Investments"
+    return align_to_fiscal_ends(statement_row(raw.balance_annual, row), fiscal_ends)
+
+
+def interest_income(raw: YfRaw, fiscal_ends: Iterable[date]) -> dict[date, float]:
+    """Annual interest income by EDGAR fiscal-year end: S12's second source. Not for
+    financials, where this row is lending income."""
+    return align_to_fiscal_ends(statement_row(raw.income_annual, "Interest Income"), fiscal_ends)
+
+
 def dividend_rate(raw: YfRaw) -> float | None:
     """Indicated annual dividend per share: next year's dividend for the DDM."""
     rate = raw.info.get("dividendRate")

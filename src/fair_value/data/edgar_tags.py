@@ -41,11 +41,44 @@ CONCEPTS: dict[str, tuple[str, ...]] = {
         "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
     ),
     "minority_interest": ("MinorityInterest",),
-    "long_term_debt": ("LongTermDebt", "LongTermDebtNoncurrent"),
-    "short_term_debt": ("DebtCurrent", "LongTermDebtCurrent", "ShortTermBorrowings"),
+    # Debt parts (DATA.md S10). They overlap: LongTermDebt includes the current
+    # portion; DebtCurrent includes current maturities and short-term borrowings;
+    # ShortTermBorrowings includes commercial paper. valuation/bridge.py combines
+    # them by formula, never by adding everything that's tagged.
+    "debt_total": ("DebtLongtermAndShorttermCombinedAmount", "DebtAndCapitalLeaseObligations"),
+    "long_term_debt": ("LongTermDebt",),
+    "long_term_debt_noncurrent": (
+        "LongTermDebtNoncurrent",
+        "LongTermDebtAndCapitalLeaseObligations",
+    ),
+    "long_term_debt_current": (
+        "LongTermDebtCurrent",
+        "LongTermDebtAndCapitalLeaseObligationsCurrent",
+    ),
+    "debt_current": ("DebtCurrent",),
+    "short_term_borrowings": ("ShortTermBorrowings",),
+    # Parts of short-term borrowings, used when ShortTermBorrowings isn't tagged.
+    "commercial_paper": ("CommercialPaper",),
+    "other_short_term_borrowings": (
+        "OtherShortTermBorrowings",
+        "ShortTermBankLoansAndNotesPayable",
+    ),
     "cash": (
         "CashAndCashEquivalentsAtCarryingValue",
         "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+    ),
+    # Cash including short-term marketable securities (DATA.md S11).
+    "cash_and_short_term_investments": ("CashCashEquivalentsAndShortTermInvestments",),
+    "short_term_investments": (
+        "ShortTermInvestments",
+        "MarketableSecuritiesCurrent",
+        "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+    ),
+    # Interest income for net interest in normalized EPS (DATA.md S12).
+    "interest_income": (
+        "InvestmentIncomeInterest",
+        "InterestIncomeOther",
+        "InvestmentIncomeInterestAndDividend",
     ),
     "goodwill": ("Goodwill",),
     "intangibles": ("IntangibleAssetsNetExcludingGoodwill", "FiniteLivedIntangibleAssetsNet"),

@@ -1,0 +1,75 @@
+"""Run parameters: SPEC.md's Parameters table plus the DATA.md substitution constants.
+
+One frozen model, so a run is reproducible from its `Parameters`. Every field cites
+the SPEC.md row (or section) or the substitution ID it comes from. Rates are decimals.
+"""
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class Parameters(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    # ---- SPEC.md, Parameters table ----
+    equity_risk_premium: float = 0.05  # "Equity risk premium: 5%"
+    # "Explicit consensus window: Years 1-3", replaced by two years (S1)
+    consensus_years: int = 2
+    fade_complete_year: int = 10  # "Fade complete: Year 10"
+    terminal_growth: float = 0.025  # "Terminal growth: 2.5%"
+    mature_roic_spread: float = 0.01  # "Mature ROIC: WACC + 1%"
+    wacc_floor_spread: float = 0.04  # "WACC floor: Terminal growth + 4%"
+    dcf_weight: float = 0.60  # "Blend when legs agree: 60% DCF / 40% multiples"
+    multiples_weight: float = 0.40  # same row
+    graham_weight: float = 0.15  # "Graham weight when eligible: 15%, taken from multiples"
+    agreement_limit: float = 0.25  # "Agreement limit: higher leg at most 25% above the lower"
+    screen_discount: float = 0.25  # "Screen threshold: price at most 75% of fair value"
+    peer_set_min: int = 5  # "Peer-set minimum: 5 names"
+    beta_months: int = 60  # "Beta: 5-year monthly"
+    beta_raw_weight: float = 0.67  # "shrunk one-third toward 1": 0.67 x raw + 0.33
+    beta_prior: float = 1.0  # the "1" that beta is shrunk toward
+    tax_rate_floor: float = 0.15  # "Tax rate bounds: 15% to 28%"
+    tax_rate_cap: float = 0.28  # same row
+    terminal_value_max_share: float = 0.75  # "Terminal-value gate: under 75% of EV"
+    leverage_max_operating: float = 3.5  # "Leverage gate: 3.5x net debt / EBITDA"
+    leverage_max_utility: float = 4.5  # same row, utilities
+    leverage_max_reit: float = 6.5  # same row, REITs
+
+    # ---- SPEC.md, Operating companies (rules stated in the text, not the table) ----
+    tax_rate_years: int = 5  # "five-year median effective tax rate"
+    capital_structure_years: int = 5  # "five-year average of book debt over ..."
+    excess_cash_revenue_share: float = 0.02  # "Excess cash is cash above 2% of revenue"
+    median_margin_years: int = 7  # "7-year median annual EBIT margin"
+    margin_guard_low: float = 0.5  # "below 0.5x the 7-year median"
+    margin_guard_high: float = 1.5  # "above 1.5x ... the 7-year median"
+    sustainable_margin_cap_spread: float = 0.02  # "capped at the current margin plus 2 pp"
+    sensitivity_wacc_step: float = 0.01  # "WACC one point higher and lower"
+    sensitivity_terminal_growths: tuple[float, ...] = (0.02, 0.03)  # "at 2% and 3%"
+    # Grid cells are not floored; each needs WACC > terminal growth + 0.5% (C5)
+    sensitivity_min_spread: float = 0.005
+    # Margin and ROIC stay at their starting values in years 1-2, then fade over 3-10 (C1)
+    fade_hold_years: int = 2
+    # "Energy, materials, semiconductors, and automobiles: 7-year median margin".
+    # GICS names as in the Wikipedia constituents table.
+    median_margin_sectors: frozenset[str] = frozenset({"Energy", "Materials"})
+    # Semiconductors = GICS industry 453010 (both sub-industries, DATA.md C6);
+    # automobiles = GICS industry 251020.
+    median_margin_sub_industries: frozenset[str] = frozenset(
+        {
+            "Semiconductors",
+            "Semiconductor Materials & Equipment",
+            "Automobile Manufacturers",
+            "Motorcycle Manufacturers",
+        }
+    )
+
+    # ---- DATA.md substitutions ----
+    revenue_cagr_years: int = 5  # S1: 5-year historical revenue CAGR fallback
+    revenue_cagr_floor: float = 0.0  # S1: floored at 0%
+    revenue_cagr_cap: float = 0.15  # S1: capped at 15%
+    a_rated_spread: float = 0.01  # S2: A yield = ^TNX + 1.00%
+    a_rated_yield: float | None = Field(default=None, gt=0)  # S2: --a-rated-yield override
+
+    @property
+    def wacc_floor(self) -> float:
+        """SPEC.md: WACC is at least terminal growth + 4% (6.5%)."""
+        return self.terminal_growth + self.wacc_floor_spread
