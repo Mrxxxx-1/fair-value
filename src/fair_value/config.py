@@ -24,6 +24,7 @@ class Parameters(BaseModel):
     agreement_limit: float = 0.25  # "Agreement limit: higher leg at most 25% above the lower"
     screen_discount: float = 0.25  # "Screen threshold: price at most 75% of fair value"
     peer_set_min: int = 5  # "Peer-set minimum: 5 names"
+    ev_sales_margin_band: float = 0.05  # "EBIT margins within 5 percentage points"
     beta_months: int = 60  # "Beta: 5-year monthly"
     beta_raw_weight: float = 0.67  # "shrunk one-third toward 1": 0.67 x raw + 0.33
     beta_prior: float = 1.0  # the "1" that beta is shrunk toward
@@ -63,6 +64,12 @@ class Parameters(BaseModel):
             "Motorcycle Manufacturers",
         }
     )
+
+    # SPEC.md, "Graham number"
+    graham_multiplier: float = 22.5  # "square root(22.5 x normalized EPS x BVPS)"
+    graham_eps_years: int = 10  # "in at least 8 of the last 10 fiscal years"
+    graham_eps_positive_min: int = 8  # same line
+    graham_intangibles_max_share: float = 0.5  # "under half of book equity"
 
     # ---- DATA.md substitutions ----
     revenue_cagr_years: int = 5  # S1: 5-year historical revenue CAGR fallback

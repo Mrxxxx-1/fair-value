@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from datetime import date
 from itertools import pairwise
+from math import isclose
 from statistics import median
 
 # Consecutive fiscal-year ends are 52/53 weeks apart (DATA.md, "Annual values only").
@@ -32,6 +33,12 @@ def last_n(
         if not YEAR_GAP_DAYS[0] <= (b - a).days <= YEAR_GAP_DAYS[1]:
             raise NoFairValue(f"{what}: fiscal years {a} and {b} are not consecutive")
     return items
+
+
+def at_most(value: float, limit: float) -> bool:
+    """`value <= limit`, treating float rounding at the boundary as equal: 0.6125 / 0.49
+    - 1 is 0.25 in decimal but 0.2500000000000002 in binary."""
+    return value <= limit or isclose(value, limit, rel_tol=1e-9, abs_tol=1e-12)
 
 
 def latest(series: Mapping[date, float], what: str) -> tuple[date, float]:

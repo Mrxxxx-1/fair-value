@@ -81,7 +81,12 @@ CONCEPTS: dict[str, tuple[str, ...]] = {
         "InvestmentIncomeInterestAndDividend",
     ),
     "goodwill": ("Goodwill",),
-    "intangibles": ("IntangibleAssetsNetExcludingGoodwill", "FiniteLivedIntangibleAssetsNet"),
+    # Intangibles excluding goodwill, for the Graham test. The total tag includes
+    # indefinite-lived assets; without it, valuation/graham.py adds the parts.
+    "intangibles": ("IntangibleAssetsNetExcludingGoodwill",),
+    "intangibles_finite": ("FiniteLivedIntangibleAssetsNet",),
+    # Trademarks alone (IndefiniteLivedTrademarks) are only part of this, so not a fallback.
+    "intangibles_indefinite": ("IndefiniteLivedIntangibleAssetsExcludingGoodwill",),
     "eps_diluted": ("EarningsPerShareDiluted",),
     "diluted_shares": ("WeightedAverageNumberOfDilutedSharesOutstanding",),
     "basic_shares": ("WeightedAverageNumberOfSharesOutstandingBasic",),
