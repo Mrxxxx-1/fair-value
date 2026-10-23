@@ -1,0 +1,55 @@
+# fair-value
+
+Screens the S&P 500 for stocks trading at least 25% below a computed fair value, then renders an HTML report.
+
+- **The spec is the source of truth:** [docs/SPEC.md](docs/SPEC.md). Every formula, threshold and parameter comes from it. Don't invent or "improve" a rule. If the spec is ambiguous or a rule can't be met with the data, stop and ask.
+- **Data sources and known gaps:** [docs/DATA.md](docs/DATA.md). Check it before fetching anything. Annual history comes from SEC EDGAR company facts. Prices, trailing quarters and estimates come from yfinance.
+- **Data substitutions S1–S4** in DATA.md override SPEC.md where they conflict (2-year consensus with fade from year 3, A yield = ^TNX + 1%, synthetic FFO, missing pensions/leases = 0). Cite the ID in code and on output rows.
+
+## Commands
+
+```bash
+uv sync                      # install
+uv run ruff format .         # format
+uv run ruff check --fix .    # lint
+uv run pyright               # type check
+uv run pytest                # tests (offline)
+uv run fv run                # full screen → reports/<date>/index.html
+```
+
+"Done" means format, lint, pyright and pytest all pass.
+
+## Layout
+
+```
+src/fair_value/
+  config.py      # Parameters table from SPEC.md, as one frozen pydantic model
+  data/          # the ONLY package that touches the network; fetch + cache
+    edgar.py       # SEC company facts → annual series (10-K, latest filing wins)
+    edgar_tags.py  # ordered XBRL tag fallbacks per concept
+    yf.py          # prices, quarterlies, estimates, dividends, ^TNX
+    universe.py    # S&P 500 constituents + GICS + CIK
+  valuation/     # pure functions: dcf, multiples, graham, financials, utilities, reits
+  screen/        # routing, leg combination, quality gate, screen rule, high conviction
+  report/        # Jinja2 templates → static HTML
+  cli.py         # typer entry point `fv`
+tests/
+  fixtures/      # saved provider data for a handful of tickers
+```
+
+## Rules
+
+- **Pure valuation code.** `valuation/` and `screen/` take typed inputs and return typed results. No I/O, no clock, no network. This is what makes them testable.
+- **No live API in tests.** Tests use `tests/fixtures/`. Network tests are marked `@pytest.mark.live` and skipped by default.
+- **Parameters live only in `config.py`.** No magic numbers in the model code. Each field cites its SPEC.md row or substitution ID (e.g. A-rated spread 1.00% → S2, CAGR fallback bounds 0%–15% → S1).
+- **Missing data is explicit.** A missing required input makes the result `no fair value` with the reason recorded. Never fill it with zero or a guess. Any substitution allowed by DATA.md is recorded on the output row.
+- **Every number traces back.** Each company result keeps its intermediate values (WACC, FCFF by year, peer set, normalized margin, which legs blended) so the report can show the work.
+- **Money and rates** are floats in decimal form (0.025, not 2.5). Per-share values use diluted shares.
+- **Tests per spec section.** Each formula in SPEC.md gets a hand-computed unit test, including the edge rows (gap > 25%, negative EBIT → EV/Sales, Graham ineligible, WACC floor, net-cash debt weight).
+- **Secrets** come from env vars or the OpenBB user settings file. Never commit keys. `data/` and `reports/` are gitignored.
+- **EDGAR etiquette.** Every SEC request sends the `SEC_USER_AGENT` env var as User-Agent, and stays under 10 requests per second. If the env var is unset, fail with a clear message; never hard-code a contact address.
+- **Not investment advice.** The report says so in its footer.
+
+## Stack
+
+Python 3.12, uv, SEC EDGAR company facts (httpx), OpenBB Platform (yfinance provider), pandas, pydantic, DuckDB/Parquet cache, Jinja2, typer, ruff, pyright, pytest.
