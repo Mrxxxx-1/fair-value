@@ -65,11 +65,26 @@ def consensus_growth(
     return Growth(bounded, bounded, "5-year revenue CAGR", cagr)
 
 
-def sustainable_margin(median_margin: float, current_margin: float, params: Parameters) -> float:
+@dataclass(frozen=True)
+class SustainableMargin:
+    median: float
+    current: float  # latest reported margin after S8 (C2)
+    value: float
+    note: str | None = None  # set when C8 floors it at 0
+
+
+def sustainable_margin(
+    median_margin: float, current_margin: float, params: Parameters
+) -> SustainableMargin:
     """SPEC.md: the 7-year median margin, capped at the current margin plus 2 pp.
-    The current margin is the latest reported margin after S8 (C2):
-    `NormalizedMargin.latest_margin`."""
-    return min(median_margin, current_margin + params.sustainable_margin_cap_spread)
+    The current margin is `NormalizedMargin.latest_margin` (C2). When the median isn't
+    positive the sustainable margin is 0, so the margin fades to 0 over years 3-10 and
+    the terminal value is 0 (C8)."""
+    if median_margin <= 0:
+        note = f"C8: 7-year median {median_margin:.4f} not positive; sustainable margin 0"
+        return SustainableMargin(median_margin, current_margin, 0.0, note)
+    cap = current_margin + params.sustainable_margin_cap_spread
+    return SustainableMargin(median_margin, current_margin, min(median_margin, cap))
 
 
 @dataclass(frozen=True)
@@ -77,10 +92,11 @@ class DcfInputs:
     base_revenue: float  # latest EDGAR fiscal-year revenue (C4)
     growth: Growth
     starting_margin: float  # normalized EBIT margin
-    sustainable_margin: float
+    sustainable_margin: float  # SustainableMargin.value
     tax_rate: float
     wacc: float  # the floored WACC
     invested_capital: float  # at the latest fiscal-year end
+    sustainable_note: str | None = None  # SustainableMargin.note, carried to the result
 
 
 # ---- projection ----
@@ -239,7 +255,7 @@ def dcf(inputs: DcfInputs, claims: BridgeInputs, params: Parameters) -> DcfResul
     if inputs.starting_margin <= 0:
         note = "C3: normalized EBIT not positive; DCF leg empty"
         return DcfResult(inputs, None, None, {}, tuple(subs), (note,))
-    notes: list[str] = []
+    notes: list[str] = [inputs.sustainable_note] if inputs.sustainable_note else []
     if inputs.invested_capital <= 0:
         notes.append("C3: invested capital not positive; ROIC set to WACC + 1% from year 1")
     base = project(inputs, inputs.wacc, params.terminal_growth, params)

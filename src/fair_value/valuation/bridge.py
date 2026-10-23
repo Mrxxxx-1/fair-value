@@ -51,6 +51,7 @@ class Debt:
     formula: str  # the formula or source used
     substitution: str = "S10"
     assumed_zero: tuple[str, ...] = ()  # short-term parts counted as 0 (S10 step 4)
+    lease_strip: float | None = None  # capital leases removed from yfinance Total Debt
 
 
 def _short_term(parts: DebtParts, end: date) -> tuple[float | None, str]:
@@ -98,7 +99,9 @@ def _edgar_complete(parts: DebtParts, end: date) -> tuple[float, str] | None:
 
 
 def interest_bearing_debt(
-    parts: DebtParts, yf_total_debt: Mapping[date, float]
+    parts: DebtParts,
+    yf_total_debt: Mapping[date, float],
+    yf_capital_leases: Mapping[date, float],
 ) -> dict[date, Debt]:
     """Interest-bearing debt per balance-sheet date (DATA.md S10).
 
@@ -106,12 +109,15 @@ def interest_bearing_debt(
        DebtCurrent; LongTermDebt (which includes current maturities) + short-term
        borrowings; long-term noncurrent + current maturities + short-term borrowings.
     2. LongTermDebt + (DebtCurrent - current maturities), when that residual is >= 0.
-    3. Else yfinance `Total Debt` replaces the whole balance; it's never added to a
-       partial EDGAR sum.
-    4. Else, when long-term debt is tagged, the missing short-term parts count as 0
-       and are named in `assumed_zero`. With no long-term debt there's no value.
+    3. Else yfinance `Total Debt` minus a positive `Capital Lease Obligations` replaces
+       the whole balance (the bridge deducts operating leases once, separately). It's
+       never added to a partial EDGAR sum. Leases above Total Debt leave no yfinance
+       value for that year.
+    4. Else, only when `LongTermDebt` itself is tagged, the missing short-term parts
+       count as 0 and are named in `assumed_zero`. Otherwise there's no value.
 
-    `yf_total_debt` is keyed by EDGAR fiscal-year end (`yf.total_debt`).
+    The yfinance rows are keyed by EDGAR fiscal-year end (`yf.total_debt`,
+    `yf.capital_lease_obligations`).
     """
     dates = set(yf_total_debt)
     for series in parts.series.values():
@@ -123,27 +129,18 @@ def interest_bearing_debt(
             out[end] = Debt(end, complete[0], complete[1])
             continue
         if end in yf_total_debt:
-            out[end] = Debt(end, yf_total_debt[end], "yfinance Total Debt")
-            continue
+            leases = yf_capital_leases.get(end)
+            strip = leases if leases is not None and leases > 0 else None
+            if strip is None or strip <= yf_total_debt[end]:
+                value = yf_total_debt[end] - (strip or 0.0)
+                formula = "yfinance Total Debt" + (" - Capital Lease Obligations" if strip else "")
+                out[end] = Debt(end, value, formula, lease_strip=strip)
+                continue
         lt_total = parts.at("long_term_debt", end)
-        noncurrent = parts.at("long_term_debt_noncurrent", end)
-        short, short_formula = _short_term(parts, end)
         if lt_total is not None:
+            _, short_formula = _short_term(parts, end)
             formula = f"LongTermDebt + {short_formula}"
             out[end] = Debt(end, lt_total, formula, assumed_zero=(short_formula,))
-        elif noncurrent is not None:
-            maturities = parts.at("long_term_debt_current", end)
-            missing = [
-                name
-                for name, v in (("current maturities", maturities), (short_formula, short))
-                if v is None
-            ]
-            out[end] = Debt(
-                end,
-                noncurrent + (maturities or 0.0) + (short or 0.0),
-                f"long-term noncurrent + current maturities + {short_formula}",
-                assumed_zero=tuple(missing),
-            )
     return out
 
 
@@ -201,6 +198,8 @@ def _record(debt: Debt, cash: Cash) -> tuple[list[str], list[str]]:
     """S10 and S11 IDs and notes for a result that used this debt and cash."""
     subs = [debt.substitution, cash.substitution]
     notes = [f"S10: debt from {debt.formula}", f"S11: cash from {cash.formula}"]
+    if debt.lease_strip:
+        notes.append(f"S10: removed capital lease obligations {debt.lease_strip:,.0f}")
     if debt.assumed_zero:
         notes.append(f"S10: counted as 0: {', '.join(debt.assumed_zero)}")
     if cash.note:

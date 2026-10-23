@@ -169,8 +169,15 @@ def non_recurring_items(
 def total_debt(raw: YfRaw, fiscal_ends: Iterable[date]) -> dict[date, float]:
     """Balance-sheet `Total Debt` by EDGAR fiscal-year end: S10's fallback, used to
     replace an incomplete EDGAR debt balance as a whole. It includes finance (and for
-    some companies operating) lease obligations."""
+    some companies operating) lease obligations; S10 strips them."""
     return align_to_fiscal_ends(statement_row(raw.balance_annual, "Total Debt"), fiscal_ends)
+
+
+def capital_lease_obligations(raw: YfRaw, fiscal_ends: Iterable[date]) -> dict[date, float]:
+    """Balance-sheet `Capital Lease Obligations` by EDGAR fiscal-year end: stripped from
+    `Total Debt` under S10, so operating leases are deducted only once."""
+    row = "Capital Lease Obligations"
+    return align_to_fiscal_ends(statement_row(raw.balance_annual, row), fiscal_ends)
 
 
 def cash_and_short_term_investments(raw: YfRaw, fiscal_ends: Iterable[date]) -> dict[date, float]:

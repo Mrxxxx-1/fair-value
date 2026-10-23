@@ -66,8 +66,32 @@ class TestGrowth:
 
 
 def test_sustainable_margin_cap():
-    assert sustainable_margin(0.25, 0.20, P) == pytest.approx(0.22)  # median capped at 20% + 2pp
-    assert sustainable_margin(0.18, 0.20, P) == 0.18  # median below the cap
+    assert sustainable_margin(0.25, 0.20, P).value == pytest.approx(0.22)  # capped at 20% + 2pp
+    assert sustainable_margin(0.18, 0.20, P).value == 0.18  # median below the cap
+
+
+def test_sustainable_margin_zero_when_median_not_positive():
+    # C8: not min(-3%, 12%) = -3%, but 0, with the floor recorded
+    s = sustainable_margin(-0.03, 0.10, P)
+    assert (s.value, s.note is not None) == (0.0, True)
+    assert sustainable_margin(0.0, 0.10, P).value == 0.0
+
+
+def test_fade_to_zero_margin_leaves_no_terminal_value():
+    # C8: current margin 10% held in years 1-2, fading to 0 by year 10.
+    # Year 3: 10% x 7/8 = 8.75%; year 10 and year 11 margin 0 → FCFF 0 → TV 0.
+    s = sustainable_margin(-0.03, 0.10, P)
+    inputs = DcfInputs(
+        1000.0, Growth(0.03, 0.03, "consensus"), 0.10, s.value, 0.25, 0.08, 500.0, s.note
+    )
+    r = dcf(inputs, CLAIMS, P)
+    assert r.base is not None
+    margins = [y.margin for y in r.base.years]
+    assert margins[:2] == [0.10, 0.10]
+    assert margins[2] == pytest.approx(0.0875)
+    assert margins[9] == pytest.approx(0.0)
+    assert r.base.terminal_value == pytest.approx(0.0)
+    assert s.note in r.notes
 
 
 class TestSteadyState:

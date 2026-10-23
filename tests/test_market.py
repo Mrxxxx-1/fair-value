@@ -19,6 +19,7 @@ from fair_value.valuation.market import (
     cost_of_equity,
     debt_weight,
     market_equity,
+    opening_and_closing_debt,
     tax_rate,
     wacc,
 )
@@ -143,7 +144,7 @@ class TestCapitalStructure:
         ends = [date(y, 12, 31) for y in range(2020, 2026)]
         debt = dict(zip(ends, [50, 10, 20, 30, 40, 50], strict=True))
         equity = dict(zip(ends, [50, 90, 80, 70, 60, 50], strict=True))
-        w = debt_weight(debt, equity, latest_cash=5.0, params=P)
+        w = debt_weight(debt, equity, ends, cash=5.0, params=P)
         # 2021-2025: 0.1, 0.2, 0.3, 0.4, 0.5 → 0.3 (2020's 0.5 is outside the window)
         assert w.average == pytest.approx(0.3)
         assert w.value == pytest.approx(0.3)
@@ -153,23 +154,30 @@ class TestCapitalStructure:
         ends = [date(y, 12, 31) for y in range(2021, 2026)]
         debt = dict.fromkeys(ends, 10.0)
         equity = dict.fromkeys(ends, 90.0)
-        w = debt_weight(debt, equity, latest_cash=10.5, params=P)
+        w = debt_weight(debt, equity, ends, cash=10.5, params=P)
         assert w.average == pytest.approx(0.1)
         assert (w.net_cash, w.value) == (True, 0.0)
+
+
+TWO_ENDS = [date(2024, 12, 31), date(2025, 12, 31)]
+
+
+def two_years(opening: float, closing: float) -> dict[date, float]:
+    return dict(zip(TWO_ENDS, [opening, closing], strict=True))
 
 
 class TestCostOfDebt:
     def test_interest_over_average_debt(self):
         # 6 / ((90 + 110) / 2) = 6%, above the 5.953% A yield
-        k = cost_of_debt(6.0, 90.0, 110.0, 0.05953)
+        k = cost_of_debt(6.0, two_years(90.0, 110.0), TWO_ENDS, 0.05953)
         assert (k.average_debt, k.implied, k.value) == (100.0, 0.06, 0.06)
 
     def test_floored_at_a_rated_yield(self):
-        k = cost_of_debt(3.0, 100.0, 100.0, 0.05953)  # 3% < A yield
+        k = cost_of_debt(3.0, two_years(100.0, 100.0), TWO_ENDS, 0.05953)  # 3% < A yield
         assert k.value == 0.05953
 
     def test_no_debt_uses_the_a_yield(self):
-        k = cost_of_debt(0.0, 0.0, 0.0, 0.05953)
+        k = cost_of_debt(0.0, two_years(0.0, 0.0), TWO_ENDS, 0.05953)
         assert (k.implied, k.value) == (None, 0.05953)
 
 
@@ -216,15 +224,50 @@ class TestWindowEdges:
         # KO-like: debt stops in 2023, market equity runs to 2025
         debt = dict.fromkeys(self.ENDS[:5], 10.0)
         equity = dict.fromkeys(self.ENDS, 90.0)
-        with pytest.raises(NoFairValue, match="latest fiscal year 2025-12-31"):
-            debt_weight(debt, equity, latest_cash=0.0, params=P)
+        with pytest.raises(NoFairValue, match="at 2025-12-31"):
+            debt_weight(debt, equity, self.ENDS, cash=0.0, params=P)
 
-    def test_debt_weight_needs_five_years(self):
+    def test_four_of_five_years_count(self):
+        # C7: 2023 has no market equity; 2021, 2022, 2024, 2025 → 0.1, 0.2, 0.4, 0.5 → 0.3.
+        # 2020 (outside the window) is never used to fill the gap.
+        debt = dict(zip(self.ENDS[1:], [99.0, 10.0, 20.0, 30.0, 40.0, 50.0], strict=True))
+        equity = dict(zip(self.ENDS[1:], [1.0, 90.0, 80.0, 70.0, 60.0, 50.0], strict=True))
+        del equity[date(2023, 12, 31)]
+        w = debt_weight(debt, equity, self.ENDS, cash=0.0, params=P)
+        assert w.average == pytest.approx(0.3)
+        assert w.dropped == (date(2023, 12, 31),)
+        assert w.notes == ("C7: 2023-12-31 dropped from the debt-weight average",)
+
+    def test_three_of_five_is_no_fair_value(self):
+        debt = dict.fromkeys(self.ENDS, 10.0)
+        equity = dict.fromkeys(self.ENDS[2:], 90.0)
+        for y in (2022, 2023, 2024):  # only 2021 and 2025 of the 2021-2025 window count
+            del equity[date(y, 12, 31)]
+        with pytest.raises(NoFairValue, match="2 of 5 fiscal years"):
+            debt_weight(debt, equity, self.ENDS, cash=0.0, params=P)
+
+    def test_latest_year_cannot_be_the_dropped_one(self):
+        debt = dict.fromkeys(self.ENDS, 10.0)
+        equity = dict.fromkeys(self.ENDS[:-1], 90.0)
+        with pytest.raises(NoFairValue, match="at 2025-12-31"):
+            debt_weight(debt, equity, self.ENDS, cash=0.0, params=P)
+
+    def test_debt_weight_needs_five_fiscal_years(self):
         four = dict.fromkeys(self.ENDS[3:], 10.0)
         with pytest.raises(NoFairValue, match="5 fiscal years needed, 4"):
-            debt_weight(four, four, latest_cash=0.0, params=P)
+            debt_weight(four, four, self.ENDS[3:], cash=0.0, params=P)
+
+    def test_opening_and_closing_debt(self):
+        # t-1 may lack market equity; cost of debt only needs its debt
+        debt = {date(2024, 12, 31): 40.0, date(2025, 12, 31): 60.0}
+        assert opening_and_closing_debt(debt, self.ENDS) == (40.0, 60.0)
+        with pytest.raises(NoFairValue, match="no interest-bearing debt at 2024-12-31"):
+            opening_and_closing_debt({date(2025, 12, 31): 60.0}, self.ENDS)
+        with pytest.raises(NoFairValue, match="no interest-bearing debt at 2025-12-31"):
+            cost_of_debt(3.0, {date(2024, 12, 31): 40.0}, self.ENDS, 0.06)
 
     def test_cash_equal_to_debt_is_not_net_cash(self):
         both = dict.fromkeys(self.ENDS[2:], 10.0)
-        w = debt_weight(both, dict.fromkeys(self.ENDS[2:], 90.0), latest_cash=10.0, params=P)
+        equity = dict.fromkeys(self.ENDS[2:], 90.0)
+        w = debt_weight(both, equity, self.ENDS[2:], cash=10.0, params=P)
         assert (w.net_cash, w.value) == (False, pytest.approx(0.1))

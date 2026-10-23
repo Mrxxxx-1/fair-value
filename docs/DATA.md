@@ -101,7 +101,7 @@ FFO per share = FFO / diluted shares
 - This never drops a company or produces `no fair value`.
 - It also applies to companies that have pension plans but tag no consolidated liability (KO). The row records that S4 was applied. yfinance's "current" pension rows aren't used as a fallback: MSFT shows $14.9B there, which looks like accrued compensation, not a pension.
 
-S5–S9 below were decided after the data spike of 2026-10-22 (proposals D1–D6). S10–S12 and the clarifications C1–C6 were decided on 2026-10-22, after the valuation layer was built.
+S5–S9 below were decided after the data spike of 2026-10-22 (proposals D1–D6). S10–S12 and the clarifications C1–C6 were decided on 2026-10-22, after the valuation layer was built; C7, C8 and the S10 lease strip on 2026-10-23.
 
 ### S5. EBIT when operating income isn't tagged
 
@@ -162,8 +162,8 @@ The spike missed tag changes. XOM moved to `LongTermDebtAndCapitalLeaseObligatio
 
    Short-term borrowings are `ShortTermBorrowings`, or else the sum of whichever of `CommercialPaper` and `OtherShortTermBorrowings` / `ShortTermBankLoansAndNotesPayable` are tagged.
 2. A residual only where an aggregate tag is a documented superset of the known part and the residual is ≥ 0: `LongTermDebt + (DebtCurrent − current maturities)`.
-3. Otherwise yfinance balance-sheet `Total Debt` (re-keyed to the EDGAR fiscal-year end) replaces the **whole** balance. It is never added to a partial EDGAR sum. yfinance includes finance-lease obligations, and for some companies (NVDA, AAPL before FY2024) operating leases too.
-4. Otherwise, when long-term debt is tagged, a missing short-term piece counts as 0, and the piece is named on the row. With no long-term debt in EDGAR or yfinance there is no debt value, so the result is `no fair value`.
+3. Otherwise yfinance balance-sheet `Total Debt` (re-keyed to the EDGAR fiscal-year end), minus a positive `Capital Lease Obligations` row, replaces the **whole** balance. It is never added to a partial EDGAR sum. The amount removed is recorded on the row. yfinance's lease row holds finance leases, and for some companies (NVDA, AAPL before FY2024) operating leases too. Stripping it means the bridge deducts `OperatingLeaseLiability` only once. If `Capital Lease Obligations` exceeds `Total Debt`, that year has no yfinance value and falls through to step 4.
+4. Otherwise, only when `LongTermDebt` itself is tagged, a missing short-term piece counts as 0, and the piece is named on the row. A noncurrent-only balance is not zero-filled. With no value from steps 1–4 there is no debt for that year. C7 decides whether the year can be dropped from the capital-structure window; missing debt at the latest or the prior year is `no fair value`.
 
 Never compute `missing part = total − known part` from overlapping tags: finance leases would be counted twice. The formula used is recorded on each value.
 
@@ -194,6 +194,15 @@ Owner rulings where SPEC.md is ambiguous. Code cites them by ID.
 - **C4. Consensus base.** Growth rates come from the consensus provider's own baseline (FY1 over its year-ago revenue). They are applied to the latest EDGAR fiscal-year revenue. A consensus dollar figure is never divided by an EDGAR figure.
 - **C5. Sensitivity grid.** Cells are not clamped at the base-case WACC floor, so a company at the 6.5% floor still shows a distinct −1 pt column. A cell needs `WACC > terminal growth + 0.5%`; otherwise it is blank.
 - **C6. Semiconductors** for the median-margin rule means GICS industry 453010: both Semiconductor Materials & Equipment and Semiconductors.
+- **C7. Capital structure, 4 of 5.**
+  - The debt-weight window is the five fiscal years ending on the latest fiscal year. It never reaches to a sixth year.
+  - A year counts only when it has both book debt and market equity. The years that count are averaged, equal-weighted. Four or five is a result; three or fewer is `no fair value`. At most one year is dropped, and it is named on the row.
+  - The latest year needs both: its book debt is what the bridge uses, and its market equity is what the debt weight uses.
+  - Cost of debt needs debt at the latest year (t) and the prior year (t−1), but not market equity at t−1. If t−1 has debt but no market equity, cost of debt still runs and t−1 is only dropped from the average. Missing debt at t or t−1 is `no fair value`.
+  - The five-year tax-rate median, the seven-year margin median and the ten-year EPS test stay as written, with no dropped years.
+- **C8. Non-positive median margin.**
+  - When the seven-year median EBIT margin is not positive, the 0.5×–1.5× guard is skipped. The latest fiscal margin after S8 is kept, and the skip is recorded.
+  - Everywhere else, `sustainable margin = min(7-year median, current margin + 2 pp)`. When the normalized margin is positive and the median is not, the sustainable margin is 0. Years 1–2 hold the current margin, and the fade to 0 runs over years 3–10, so the terminal value is 0. The floor is recorded on the row.
 
 ## Caching and keys
 

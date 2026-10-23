@@ -37,6 +37,8 @@ class Parameters(BaseModel):
     # ---- SPEC.md, Operating companies (rules stated in the text, not the table) ----
     tax_rate_years: int = 5  # "five-year median effective tax rate"
     capital_structure_years: int = 5  # "five-year average of book debt over ..."
+    # C7: four of the five years must have book debt and market equity
+    capital_structure_min_years: int = 4
     excess_cash_revenue_share: float = 0.02  # "Excess cash is cash above 2% of revenue"
     median_margin_years: int = 7  # "7-year median annual EBIT margin"
     margin_guard_low: float = 0.5  # "below 0.5x the 7-year median"

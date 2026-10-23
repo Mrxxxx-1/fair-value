@@ -51,7 +51,7 @@ def values(f: CompanyFacts, concept: str) -> dict[date, float]:
 
 class TestInterestBearingDebt:
     def test_total_debt_tag_first(self):
-        d = interest_bearing_debt(parts(debt_total=89.8, long_term_debt=87.2), {})[D]
+        d = interest_bearing_debt(parts(debt_total=89.8, long_term_debt=87.2), {}, {})[D]
         assert (d.value, d.formula, d.substitution) == (89.8, "total debt tag", "S10")
 
     def test_noncurrent_plus_debt_current(self):
@@ -64,7 +64,7 @@ class TestInterestBearingDebt:
             debt_current=8.5,
             short_term_borrowings=8.5,
         )
-        assert interest_bearing_debt(p, {})[D].value == 47.5
+        assert interest_bearing_debt(p, {}, {})[D].value == 47.5
 
     def test_long_term_debt_already_includes_current_portion(self):
         p = parts(
@@ -73,7 +73,7 @@ class TestInterestBearingDebt:
             long_term_debt_current=7.0,
             short_term_borrowings=2.5,
         )
-        assert interest_bearing_debt(p, {})[D].value == 89.5  # not 87 + 7 + 2.5
+        assert interest_bearing_debt(p, {}, {})[D].value == 89.5  # not 87 + 7 + 2.5
 
     def test_short_term_from_its_parts(self):
         # KO-style: no ShortTermBorrowings tag; commercial paper + other borrowings
@@ -83,62 +83,103 @@ class TestInterestBearingDebt:
             commercial_paper=1.5,
             other_short_term_borrowings=0.1,
         )
-        d = interest_bearing_debt(p, {})[D]
+        d = interest_bearing_debt(p, {}, {})[D]
         assert d.value == pytest.approx(45.4)
         assert d.assumed_zero == ()
 
     def test_residual_plug(self):
         # LongTermDebt 90 incl. 5 current; DebtCurrent 12 = 5 + 7 short-term
         p = parts(long_term_debt=90.0, long_term_debt_current=5.0, debt_current=12.0)
-        d = interest_bearing_debt(p, {D: 999.0})[D]
+        d = interest_bearing_debt(p, {D: 999.0}, {})[D]
         assert d.value == 97.0
         assert d.formula == "LongTermDebt + (DebtCurrent - current maturities)"
 
     def test_zero_residual_is_plugged(self):
         p = parts(long_term_debt=90.0, long_term_debt_current=5.0, debt_current=5.0)
-        d = interest_bearing_debt(p, {D: 101.0})[D]
+        d = interest_bearing_debt(p, {D: 101.0}, {})[D]
         assert (d.value, d.formula) == (90.0, "LongTermDebt + (DebtCurrent - current maturities)")
 
     def test_negative_residual_is_not_plugged(self):
         p = parts(long_term_debt=90.0, long_term_debt_current=5.0, debt_current=4.0)
-        d = interest_bearing_debt(p, {D: 101.0})[D]
+        d = interest_bearing_debt(p, {D: 101.0}, {})[D]
         assert (d.value, d.formula) == (101.0, "yfinance Total Debt")
 
     def test_incomplete_edgar_replaced_whole_by_yfinance(self):
         # CAT-style: noncurrent + short-term, current maturities untagged. yfinance
         # replaces the balance; it's never added to the partial 30 + 5.5.
         p = parts(long_term_debt_noncurrent=30.0, short_term_borrowings=5.5)
-        d = interest_bearing_debt(p, {D: 43.3})[D]
+        d = interest_bearing_debt(p, {D: 43.3}, {})[D]
         assert (d.value, d.assumed_zero) == (43.3, ())
 
     def test_short_term_zero_only_without_yfinance(self):
-        d = interest_bearing_debt(parts(long_term_debt=90.0), {})[D]
+        d = interest_bearing_debt(parts(long_term_debt=90.0), {}, {})[D]
         assert (d.value, d.assumed_zero) == (90.0, ("ShortTermBorrowings",))
-        d = interest_bearing_debt(parts(long_term_debt_noncurrent=30.0), {})[D]
-        assert d.assumed_zero == ("current maturities", "ShortTermBorrowings")
+
+    def test_no_zero_fill_without_long_term_debt_tag(self):
+        # CAT FY2020-21 style: noncurrent + short-term, no current maturities, no
+        # yfinance year. Zero-filling needs LongTermDebt itself, so no value.
+        p = parts(long_term_debt_noncurrent=26.0, short_term_borrowings=5.4)
+        assert interest_bearing_debt(p, {}, {}) == {}
+
+    def test_capital_leases_stripped_from_yfinance(self):
+        p = parts(long_term_debt_noncurrent=30.0)
+        d = interest_bearing_debt(p, {D: 56.8}, {D: 16.5})[D]
+        assert d.value == pytest.approx(40.3)  # 56.8 - 16.5
+        assert (d.formula, d.lease_strip) == (
+            "yfinance Total Debt - Capital Lease Obligations",
+            16.5,
+        )
+
+    def test_leases_equal_to_total_debt_leave_zero(self):
+        # "exceeds" is strict: equal amounts give a yfinance value of 0, no fall-through
+        d = interest_bearing_debt(parts(long_term_debt=90.0), {D: 5.0}, {D: 5.0})[D]
+        assert (d.value, d.formula) == (0.0, "yfinance Total Debt - Capital Lease Obligations")
+
+    def test_lease_strip_is_noted_on_the_result(self):
+        stripped = Debt(
+            D, 40.3, "yfinance Total Debt - Capital Lease Obligations", lease_strip=16.5
+        )
+        mi = Fact(D, 0.0, "MinorityInterest")
+        b = equity_bridge(100.0, BridgeInputs(stripped, cash(0.0), 0.0, 0.0, mi, 1.0))
+        assert "S10: removed capital lease obligations 16" in b.notes[2]
+        ic = invested_capital(1.0, stripped, cash(0.0), 10.0, P)
+        assert any("removed capital lease obligations" in n for n in ic.notes)
+
+    def test_negative_lease_row_is_not_stripped(self):
+        d = interest_bearing_debt(parts(long_term_debt_noncurrent=30.0), {D: 38.4}, {D: -0.1})[D]
+        assert (d.value, d.lease_strip) == (38.4, None)
+
+    def test_leases_above_total_debt_fall_through(self):
+        # no yfinance value; LongTermDebt tagged → zero-filled short-term
+        d = interest_bearing_debt(parts(long_term_debt=90.0), {D: 5.0}, {D: 6.0})[D]
+        assert (d.value, d.assumed_zero) == (90.0, ("ShortTermBorrowings",))
+        p = parts(long_term_debt_noncurrent=30.0)
+        assert interest_bearing_debt(p, {D: 5.0}, {D: 6.0}) == {}
 
     def test_no_long_term_debt_anywhere_no_value(self):
         p = parts(debt_current=9.3, long_term_debt_current=6.2)
-        assert interest_bearing_debt(p, {}) == {}
+        assert interest_bearing_debt(p, {}, {}) == {}
 
     @pytest.mark.parametrize(
         ("ticker", "end", "expected"),
         [
             ("AAPL", date(2025, 9, 27), 90_678e6 + 7_979e6),  # LongTermDebt + commercial paper
-            ("MSFT", date(2026, 6, 30), 56_826e6),  # no short-term tag in FY2026 → yfinance
+            ("MSFT", date(2026, 6, 30), 56_826e6 - 16_532e6),  # yfinance less capital leases
             ("NVDA", date(2026, 1, 25), 7_469e6 + 999e6),  # noncurrent + DebtCurrent
             ("XOM", date(2025, 12, 31), 34_241e6 + 9_296e6),  # LTD incl. leases + DebtCurrent
             ("JNJ", date(2025, 12, 28), 39_438e6 + 8_500e6),  # noncurrent + DebtCurrent
             ("KO", date(2025, 12, 31), 42_119e6 + 1_822e6 + 1_495e6 + 56e6),  # parts
-            ("CAT", date(2025, 12, 31), 43_330e6),  # current maturities untagged → yfinance
+            ("CAT", date(2025, 12, 31), 43_330e6 - 6e6),  # yfinance less capital leases
             ("DUK", date(2025, 12, 31), 89_836e6),  # DebtAndCapitalLeaseObligations
             ("KVUE", date(2025, 12, 28), 8_524e6),  # DebtLongtermAndShorttermCombinedAmount
         ],
     )
     def test_fixtures(self, facts, ticker, end, expected):
         f = facts(ticker)
-        yf_debt = yf.total_debt(load(ticker), list(values(f, "revenue")))
-        debt = interest_bearing_debt(DebtParts.from_facts(f), yf_debt)
+        ends = list(values(f, "revenue"))
+        raw = load(ticker)
+        yf_debt, yf_leases = yf.total_debt(raw, ends), yf.capital_lease_obligations(raw, ends)
+        debt = interest_bearing_debt(DebtParts.from_facts(f), yf_debt, yf_leases)
         assert debt[end].value == pytest.approx(expected)
 
 
@@ -223,3 +264,16 @@ class TestEquityBridge:
         inputs = BridgeInputs(debt(0.0), cash(0.0), 0.0, 0.0, mi, 0.0)
         with pytest.raises(NoFairValue, match="diluted shares"):
             equity_bridge(1.0, inputs)
+
+
+def test_cat_fy2021_has_no_debt_value(facts):
+    # Only the noncurrent tag and short-term borrowings, no yfinance year: S10 step 4
+    # zero-fills only on a LongTermDebt tag, so C7 drops this year from the window.
+    f = facts("CAT")
+    ends = list(values(f, "revenue"))
+    raw = load("CAT")
+    debt = interest_bearing_debt(
+        DebtParts.from_facts(f), yf.total_debt(raw, ends), yf.capital_lease_obligations(raw, ends)
+    )
+    assert date(2021, 12, 31) not in debt
+    assert date(2022, 12, 31) in debt

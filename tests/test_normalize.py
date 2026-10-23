@@ -215,6 +215,22 @@ class TestNormalizedEarnings:
 
 
 class TestReviewEdges:
+    def test_guard_skipped_when_median_not_positive(self):
+        # C8: median of -10,-12,-8,-11,-9,-10,+5 = -10%. The latest +5% is kept, though
+        # 5% > 1.5 x -10% would otherwise trigger the guard.
+        ebit = ebit_facts([-10.0, -12.0, -8.0, -11.0, -9.0, -10.0, 5.0])
+        m = normalized_margin(ebit, REVENUE, {}, {}, False, P)
+        assert m.median == pytest.approx(-0.10)
+        assert (m.rule, m.value) == ("latest fiscal (guard skipped)", pytest.approx(0.05))
+        assert any(n.startswith("C8") for n in m.notes)
+
+    def test_guard_skipped_at_a_zero_median(self):
+        # median of -1,-2,0,0,0,1,5 = 0 → guard skipped; latest 5% kept, not zeroed
+        ebit = ebit_facts([-1.0, -2.0, 0.0, 0.0, 0.0, 1.0, 5.0])
+        m = normalized_margin(ebit, REVENUE, {}, {}, False, P)
+        assert m.median == 0.0
+        assert (m.rule, m.value) == ("latest fiscal (guard skipped)", pytest.approx(0.05))
+
     def test_guard_lower_boundary_is_kept(self):
         # exactly 0.5 x median isn't "below": median of 10,12,8,11,9,10,5 = 10%
         m = normalized_margin(ebit_facts([*HISTORY, 5.0]), REVENUE, {}, {}, False, P)

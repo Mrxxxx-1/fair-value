@@ -4,13 +4,13 @@ SPEC.md, "Operating companies" → "Discount rate". Pure: series come in as
 {date: value}; monthly closes are keyed by the month's first day.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from itertools import pairwise
 
 from fair_value.config import Parameters
-from fair_value.valuation.common import NoFairValue, last_n, latest, median_of
+from fair_value.valuation.common import NoFairValue, last_n, median_of
 
 # ---- beta ----
 
@@ -133,28 +133,61 @@ def market_equity(
 @dataclass(frozen=True)
 class DebtWeight:
     ratios: dict[date, float]  # book debt / (book debt + market equity), per fiscal year
-    average: float
-    net_cash: bool  # latest cash above latest interest-bearing debt
+    dropped: tuple[date, ...]  # window year without both debt and market equity (C7)
+    average: float  # equal-weighted over the years that count
+    net_cash: bool  # cash above interest-bearing debt at the latest fiscal year
     value: float  # 0 when net cash, else the average
+    notes: tuple[str, ...] = ()
+
+
+def _window(fiscal_ends: Iterable[date], n: int, what: str) -> list[date]:
+    """The `n` consecutive fiscal-year ends ending on the latest one."""
+    return [d for d, _ in last_n(dict.fromkeys(fiscal_ends, 0.0), n, what)]
 
 
 def debt_weight(
     debt: Mapping[date, float],
     equity: Mapping[date, float],
-    latest_cash: float,
+    fiscal_ends: Iterable[date],
+    cash: float,
     params: Parameters,
 ) -> DebtWeight:
     """SPEC.md: five-year average of book debt / (book debt + market equity); a net-cash
-    company gets a debt weight of zero. Net cash is judged on the latest balance sheet.
-    The window ends at the latest year either series reports, so debt that stops
-    early (an untracked tag change) is missing, not stale."""
-    both = {d: debt[d] / (debt[d] + equity[d]) for d in debt.keys() & equity.keys()}
-    newest = max(debt.keys() | equity.keys(), default=None)
-    ratios = dict(last_n(both, params.capital_structure_years, "capital structure", newest))
+    company gets a debt weight of zero.
+
+    C7: the window is the five fiscal years ending on the latest one (never a sixth).
+    A year counts when it has both book debt and market equity; the years that count
+    are averaged equal-weighted. Four or five is a result, at most one year is dropped
+    and named. The latest year needs both, and `cash` is that year's, for the net-cash
+    test. `fiscal_ends` are the EDGAR fiscal-year ends (e.g. the revenue dates).
+    """
+    window = _window(fiscal_ends, params.capital_structure_years, "capital structure")
+    t = window[-1]
+    if t not in debt or t not in equity:
+        raise NoFairValue(f"capital structure: no book debt or market equity at {t}")
+    ratios = {d: debt[d] / (debt[d] + equity[d]) for d in window if d in debt and d in equity}
+    dropped = tuple(d for d in window if d not in ratios)
+    if len(ratios) < params.capital_structure_min_years:
+        raise NoFairValue(
+            f"capital structure: {len(ratios)} of {len(window)} fiscal years have book debt "
+            f"and market equity; {params.capital_structure_min_years} needed"
+        )
     average = sum(ratios.values()) / len(ratios)
-    _, latest_debt = latest(debt, "interest-bearing debt")
-    net_cash = latest_cash > latest_debt
-    return DebtWeight(ratios, average, net_cash, 0.0 if net_cash else average)
+    net_cash = cash > debt[t]
+    notes = tuple(f"C7: {d} dropped from the debt-weight average" for d in dropped)
+    return DebtWeight(ratios, dropped, average, net_cash, 0.0 if net_cash else average, notes)
+
+
+def opening_and_closing_debt(
+    debt: Mapping[date, float], fiscal_ends: Iterable[date]
+) -> tuple[float, float]:
+    """Debt at the prior and the latest fiscal-year end, for the cost of debt (C7).
+    Market equity isn't needed here; missing debt at either date is NoFairValue."""
+    prior, t = _window(fiscal_ends, 2, "cost of debt")
+    for d in (prior, t):
+        if d not in debt:
+            raise NoFairValue(f"cost of debt: no interest-bearing debt at {d}")
+    return debt[prior], debt[t]
 
 
 # ---- cost of debt and WACC ----
@@ -163,6 +196,8 @@ def debt_weight(
 @dataclass(frozen=True)
 class CostOfDebt:
     interest: float
+    opening_debt: float  # at the prior fiscal-year end
+    closing_debt: float  # at the latest fiscal-year end
     average_debt: float  # mean of opening and closing interest-bearing debt
     implied: float | None  # interest / average debt; None when average debt is 0
     a_rated_yield: float
@@ -170,13 +205,16 @@ class CostOfDebt:
 
 
 def cost_of_debt(
-    interest: float, opening_debt: float, closing_debt: float, a_yield: float
+    interest: float, debt: Mapping[date, float], fiscal_ends: Iterable[date], a_yield: float
 ) -> CostOfDebt:
-    """SPEC.md: interest expense / average interest-bearing debt, at least the A yield."""
-    average = (opening_debt + closing_debt) / 2
+    """SPEC.md: interest expense / average interest-bearing debt, at least the A yield.
+    Gross interest expense (S12). Debt at the latest and the prior fiscal-year end are
+    both required; market equity isn't (C7)."""
+    opening, closing = opening_and_closing_debt(debt, fiscal_ends)
+    average = (opening + closing) / 2
     implied = interest / average if average > 0 else None
     value = a_yield if implied is None else max(implied, a_yield)
-    return CostOfDebt(interest, average, implied, a_yield, value)
+    return CostOfDebt(interest, opening, closing, average, implied, a_yield, value)
 
 
 @dataclass(frozen=True)

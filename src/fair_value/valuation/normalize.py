@@ -75,7 +75,8 @@ def _subs(fact: Fact) -> list[str]:
 
 @dataclass(frozen=True)
 class NormalizedMargin:
-    rule: str  # "7-year median (sector rule)", "latest fiscal", "7-year median (guard)"
+    rule: str  # "7-year median (sector rule)", "latest fiscal", "7-year median (guard)",
+    # or "latest fiscal (guard skipped)" when the median isn't positive (C8)
     margins: dict[date, float]  # the 7 fiscal-year EBIT margins behind the median
     median: float
     latest_end: date
@@ -147,11 +148,18 @@ def normalized_margin(
             tuple(notes),
         )
 
-    guarded = adjusted > params.margin_guard_high * mid or adjusted < params.margin_guard_low * mid
+    if mid <= 0:
+        # C8: the multiplicative guard has no meaning around a non-positive median.
+        notes.append(f"C8: 7-year median {mid:.4f} not positive; 0.5x-1.5x guard skipped")
+        guarded, rule = False, "latest fiscal (guard skipped)"
+    else:
+        high, low = params.margin_guard_high * mid, params.margin_guard_low * mid
+        guarded = adjusted > high or adjusted < low
+        rule = "7-year median (guard)" if guarded else "latest fiscal"
     if guarded:
         notes.append(f"latest margin {adjusted:.4f} outside 0.5x-1.5x of median {mid:.4f}")
     return NormalizedMargin(
-        "7-year median (guard)" if guarded else "latest fiscal",
+        rule,
         margins,
         mid,
         end,
