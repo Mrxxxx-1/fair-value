@@ -5,7 +5,7 @@ Real provider data captured on **2026-10-22** by `scripts/data_spike.py`. Tests 
 | Path | Source | Contents |
 |---|---|---|
 | `edgar/<TICKER>.json` | SEC company facts | The `companyfacts` JSON trimmed to the tags in the spike's `CONCEPTS` list and to 10-K records only. Same shape as the API response. |
-| `yfinance/<TICKER>/*.csv` | yfinance 1.7.0 | Annual and quarterly income statement, annual balance sheet and cash flow, monthly prices (6 years), revenue estimates, dividends |
+| `yfinance/<TICKER>/*.csv`, `info.json` | yfinance 1.7.0 | Annual and quarterly income statement, annual balance sheet and cash flow, monthly prices (6 years), daily closes (2026-10-09 to 10-22), revenue estimates, dividends, and `info` fields (`dividendRate`, `sharesOutstanding`, `currency`) |
 | `yfinance/_market/` | yfinance | `^GSPC` monthly (6 years), `^TNX` daily (last 5 days) |
 | `universe/sp500_wikipedia.csv` | Wikipedia | The S&P 500 constituents table: 503 rows, GICS sector and sub-industry, CIK |
 

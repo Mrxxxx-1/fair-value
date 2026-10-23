@@ -20,7 +20,7 @@ Status key:
 |---|---|---|---|
 | S&P 500 constituents, GICS sector / sub-industry, CIK | Universe, routing, peer sets | Wikipedia table: 503 rows, 11 sectors, 126 sub-industries, `CIK` column present | verified, with rule (CIK overrides) |
 | GICS industry (middle level, for peer widening) | Peer sets | Not in the Wikipedia table; derive from a GICS sub-industry → industry map | partial |
-| Latest close, share class | Price | yfinance price history. Wikipedia symbols use `.` (`BRK.B`, `BF.B`); yfinance uses `-` | verified, with rule |
+| Latest close, share class | Price | yfinance daily history: the close of the last session **before the run date**. A session on the run date is skipped, because during market hours yfinance reports the live price there. Wikipedia symbols use `.` (`BRK.B`, `BF.B`); yfinance and SEC's ticker map use `-` | verified, with rule |
 | 5-year monthly beta vs S&P 500 | Cost of equity | Compute from 60 monthly returns of ticker and `^GSPC` (yfinance gives 72 months for 6 years) | verified |
 | 10-year Treasury yield | Cost of equity | yfinance `^TNX`, quoted in percent (4.953 on 2026-10-22 = 4.953%), so divide by 100. Fail the run if the result is outside 0.5%–10% | verified |
 | A-rated corporate bond yield | Cost of debt floor | `^TNX` yield + 1.00% fixed spread, or the `--a-rated-yield` override (S2) | verified |
@@ -33,7 +33,7 @@ Status key:
 | Market equity history (for 5-year average capital structure) | WACC weights | yfinance year-end price × EDGAR shares | verified |
 | 10 years of reported diluted EPS | Graham eligibility | EDGAR `EarningsPerShareDiluted`: 17–19 years for every mature sample company | verified |
 | 7-year dividend per share history | Utility DDM growth | EDGAR `CommonStockDividendsPerShareDeclared` / `...CashPaid` (16–20 years); yfinance dividend history goes back to the 1960s for old payers | verified |
-| Trailing four quarters | Latest revenue, TTM figures | yfinance quarterly income statement: 5–6 quarters | verified |
+| Trailing four quarters | Latest revenue, TTM figures | yfinance quarterly income statement: 5–6 quarters. The latest four must be consecutive (first to last quarter end spans 250–300 days); otherwise there's no TTM figure and the latest fiscal year is used, as SPEC.md allows | verified |
 | Non-recurring gains and charges | Normalized EBIT | yfinance `Special Income Charges` / `Total Unusual Items`. **Missing for AAPL and XOM** | verified, with S8 |
 | Diluted shares, 3-year share growth | Per-share, quality gate | EDGAR `WeightedAverageNumberOfDilutedSharesOutstanding`. **XOM tags only basic shares after 2013** | verified, with S7 |
 | Minority interests | EV → equity bridge | EDGAR `MinorityInterest`. Not tagged by companies that have none (AAPL, MSFT, NVDA, JPM) | verified, with S9 |
@@ -54,10 +54,13 @@ Status key:
 - **Tag fallbacks:** companies use different tags for the same concept, and change tags over time (KO: `SalesRevenueGoodsNet` until 2017, then `Revenues`). Each concept has an ordered tag list, and the first tag with a value for a given year wins. The lists live in `data/edgar_tags.py`, starting from `CONCEPTS` in `scripts/data_spike.py`, and the tag used is recorded per value.
 - **D&A from parts:** when no combined D&A tag exists, D&A = `Depreciation` + `AmortizationOfIntangibleAssets` (MSFT).
 - **Equity including NCI:** when only `StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest` is tagged (JNJ, CAT), book equity = that − `MinorityInterest`.
-- **Pension liability:** `PensionAndOtherPostretirementDefinedBenefitPlansLiabilitiesNoncurrent`, then `DefinedBenefitPensionPlanLiabilitiesNoncurrent`, then `DefinedBenefitPlanFundedStatusOfPlan` (negated: a negative funded status is an unfunded liability). Most funded-status data is only in dimensional facts, which company facts leave out.
+- **Pension liability:** `PensionAndOtherPostretirementDefinedBenefitPlansLiabilitiesNoncurrent`, then `DefinedBenefitPensionPlanLiabilitiesNoncurrent`, then `DefinedBenefitPlanFundedStatusOfPlan`. The funded status is negated and floored at 0: a negative funded status is an unfunded liability, and an overfunded plan (JPM: +$8.9B) counts as 0, because SPEC.md's bridge deducts *unfunded* pensions only. Most funded-status data is only in dimensional facts, which company facts leave out.
+- **CIK review flags:** a company is flagged, not dropped, when SEC's ticker map is missing it, when the map and Wikipedia disagree on its CIK, or when its mapped CIK has fewer than 3 annual years of history.
+- **Interest-bearing debt (for the valuation layer):** `LongTermDebt` often already includes the current portion, so don't add `LongTermDebtCurrent` on top of it. Settle the debt formula, and test it on the fixtures, when the bridge is built.
 - **Fiscal years** are aligned by fiscal year end date, not calendar year (AAPL ends in September, MSFT in June, NVDA in late January).
 - **History length:** XBRL data starts in 2007–2009 for the sample, which leaves 17–19 fiscal years. A recent IPO or spin-off with fewer years than a rule needs gets `no fair value` for that rule, with the reason recorded. KVUE has 4–5 years, which is enough for 3-year share growth and not for 7-year medians.
 - **yfinance noise:** yfinance 1.7.0 emits pandas deprecation warnings on every call. They're harmless; silence them in the data module rather than letting them flood logs.
+- **yfinance fiscal years:** yfinance labels annual columns by month end (JNJ `2025-12-31`), while EDGAR uses the actual period end (`2025-12-28`). Every yfinance annual value used with EDGAR data (S6 interest, S8 one-offs) is re-keyed to the EDGAR fiscal-year end within 14 days. A value with no matching year is dropped. Without this, S8 would silently miss JNJ's $5.9B 2025 gain.
 
 ## Data substitutions
 
@@ -115,6 +118,8 @@ Order of sources:
 
 Implied interest is used for both cost of debt (which then equals the A-yield floor) and the interest-coverage gate. It can overstate coverage for a junk-rated borrower that doesn't report interest; such companies almost always report it.
 
+S6 is not used for financials. For a bank, yfinance's `Interest Expense` is deposit interest (JPM: $97.9B), and the financials model doesn't use interest anyway.
+
 ### S7. Diluted shares not tagged
 
 - When `WeightedAverageNumberOfDilutedSharesOutstanding` has no value for a year, use `WeightedAverageNumberOfSharesOutstandingBasic`, recorded on the row. XOM tags only basic shares after 2013. Its basic count matches net income ÷ diluted EPS to within 0.05%.
@@ -146,6 +151,6 @@ The source used is recorded on the row. JNJ tags equity only including NCI and h
 
 ## Caching and keys
 
-- Raw provider responses go to `data/raw/<source>/<run date>/` (EDGAR as the original JSON, yfinance as Parquet). `data/` is gitignored.
+- Raw provider responses go to `data/raw/<source>/<run date>/`. `data/` is gitignored. EDGAR is cached as the original JSON. yfinance is cached as CSV plus `info.json`, in the same layout as `tests/fixtures/yfinance`, so the run cache and the tests share one loader.
 - A run date fixes the snapshot, so a re-run on the same date never refetches.
 - Keys and contact details (`SEC_USER_AGENT`, later FMP) live in environment variables or `~/.openbb_platform/user_settings.json`. Never in the repo.

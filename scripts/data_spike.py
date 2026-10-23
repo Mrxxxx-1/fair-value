@@ -19,6 +19,8 @@ import httpx
 import pandas as pd
 import yfinance as yf
 
+from fair_value.data import edgar_tags, universe
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures"
 REPORT_DIR = ROOT / "data" / "spike"
@@ -38,82 +40,11 @@ TICKERS = {
     "KVUE": "2023 IPO, short history",
 }
 
-# Candidate XBRL tags per concept, in priority order. Becomes data/edgar_tags.py.
-CONCEPTS: dict[str, list[str]] = {
-    "revenue": [
-        "Revenues",
-        "RevenueFromContractWithCustomerExcludingAssessedTax",
-        "RevenueFromContractWithCustomerIncludingAssessedTax",
-        "RegulatedAndUnregulatedOperatingRevenue",
-        "SalesRevenueNet",
-        "SalesRevenueGoodsNet",
-        "RevenuesNetOfInterestExpense",
-    ],
-    "ebit": ["OperatingIncomeLoss"],
-    "net_income": ["NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic"],
-    "pretax_income": [
-        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
-        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
-    ],
-    "income_tax": ["IncomeTaxExpenseBenefit"],
-    "interest_expense": [
-        "InterestExpense",
-        "InterestExpenseNonoperating",
-        "InterestExpenseDebt",
-        "InterestAndDebtExpense",
-    ],
-    "d_and_a": [
-        "DepreciationDepletionAndAmortization",
-        "DepreciationAndAmortization",
-        "DepreciationAmortizationAndAccretionNet",
-    ],
-    # for filers that only tag the two parts (MSFT): D&A = depreciation + amortization
-    "depreciation_part": ["Depreciation"],
-    "amortization_part": ["AmortizationOfIntangibleAssets"],
-    "book_equity": [
-        "StockholdersEquity",
-        # includes non-controlling interest; subtract minority_interest when used
-        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
-    ],
-    "long_term_debt": ["LongTermDebt", "LongTermDebtNoncurrent"],
-    "short_term_debt": ["DebtCurrent", "LongTermDebtCurrent", "ShortTermBorrowings"],
-    "cash": [
-        "CashAndCashEquivalentsAtCarryingValue",
-        "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
-    ],
-    "goodwill": ["Goodwill"],
-    "intangibles": ["IntangibleAssetsNetExcludingGoodwill", "FiniteLivedIntangibleAssetsNet"],
-    "eps_diluted": ["EarningsPerShareDiluted"],
-    "diluted_shares": ["WeightedAverageNumberOfDilutedSharesOutstanding"],
-    "dps_declared": [
-        "CommonStockDividendsPerShareDeclared",
-        "CommonStockDividendsPerShareCashPaid",
-    ],
-    "operating_lease_liability": ["OperatingLeaseLiability"],
-    "minority_interest": ["MinorityInterest"],
-    # net unfunded liability recognized on the balance sheet
-    "pension_liability": [
-        "PensionAndOtherPostretirementDefinedBenefitPlansLiabilitiesNoncurrent",
-        "DefinedBenefitPensionPlanLiabilitiesNoncurrent",
-        "DefinedBenefitPlanFundedStatusOfPlan",
-    ],
-    "gain_on_sale_real_estate": [
-        "GainLossOnSaleOfRealEstateInvestmentProperty",
-        "GainsLossesOnSalesOfInvestmentRealEstate",
-        "GainLossOnSaleOfProperties",
-        "GainLossOnDispositionOfProperty",
-        "GainLossOnDispositionOfAssets1",
-    ],
-}
-
+# One tag list for the spike and the app, so fixtures always carry every tag the code reads.
+CONCEPTS = edgar_tags.CONCEPTS
+UNIT_PREFERENCE = edgar_tags.UNIT_PREFERENCE
+CIK_OVERRIDES = universe.CIK_OVERRIDES
 ANNUAL_FORMS = {"10-K", "10-K/A", "10-KT"}
-UNIT_PREFERENCE = ("USD", "USD/shares", "shares")
-
-# The SEC ticker map (and Wikipedia) can point at a new holding company whose
-# filings carry no history. Map those tickers to the CIK that holds the history.
-CIK_OVERRIDES = {
-    "XOM": 34088,  # Exxon Mobil Corp; 2115436 is the 2026 ExxonMobil Holdings Corp
-}
 
 
 def user_agent() -> str:
@@ -250,6 +181,9 @@ def yfinance_probe(symbol: str, out_dir: Path) -> dict[str, Any]:
     result["monthly_prices"] = len(prices.index)
     if not prices.empty:
         prices[["Close", "Adj Close"]].to_csv(out_dir / "prices_monthly.csv")
+    daily = t.history(period="10d", interval="1d", auto_adjust=False)
+    if not daily.empty:
+        daily[["Close"]].to_csv(out_dir / "prices_daily.csv")
         result["last_close"] = float(prices["Close"].iloc[-1])
 
     try:
@@ -271,6 +205,8 @@ def yfinance_probe(symbol: str, out_dir: Path) -> dict[str, Any]:
         k: info.get(k)
         for k in ("dividendRate", "beta", "sector", "industry", "sharesOutstanding", "currency")
     }
+    fixture_info = {k: info.get(k) for k in ("dividendRate", "sharesOutstanding", "currency")}
+    (out_dir / "info.json").write_text(json.dumps(fixture_info, indent=2))
     return result
 
 
@@ -301,6 +237,9 @@ def wikipedia_probe(client: httpx.Client) -> dict[str, Any]:
 
 
 def main() -> None:
+    # --edgar-only refreshes the EDGAR fixtures (e.g. after adding tags) and leaves
+    # the yfinance and Wikipedia fixtures as captured.
+    edgar_only = "--edgar-only" in sys.argv
     ua = user_agent()
     report: dict[str, Any] = {"run_date": date.today().isoformat(), "tickers": {}}
     edgar_dir = FIXTURES / "edgar"
@@ -327,18 +266,21 @@ def main() -> None:
                 )
                 entry["edgar"] = concept_coverage(facts)
                 (edgar_dir / f"{symbol}.json").write_text(json.dumps(trim_facts(facts)))
-            try:
-                entry["yfinance"] = yfinance_probe(symbol, FIXTURES / "yfinance" / symbol)
-            except Exception as exc:
-                entry["yfinance_error"] = repr(exc)
+            if not edgar_only:
+                try:
+                    entry["yfinance"] = yfinance_probe(symbol, FIXTURES / "yfinance" / symbol)
+                except Exception as exc:
+                    entry["yfinance_error"] = repr(exc)
             report["tickers"][symbol] = entry
 
-    report["market"] = market_probe()
-    with httpx.Client(headers={"User-Agent": ua}, timeout=30) as web:
-        report["wikipedia"] = wikipedia_probe(web)
+    if not edgar_only:
+        report["market"] = market_probe()
+        with httpx.Client(headers={"User-Agent": ua}, timeout=30) as web:
+            report["wikipedia"] = wikipedia_probe(web)
 
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
-    out = REPORT_DIR / f"report-{report['run_date']}.json"
+    suffix = "-edgar" if edgar_only else ""
+    out = REPORT_DIR / f"report-{report['run_date']}{suffix}.json"
     out.write_text(json.dumps(report, indent=2, default=str))
     print(f"report: {out}")
 
