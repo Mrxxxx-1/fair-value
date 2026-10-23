@@ -52,6 +52,7 @@ src/fair_value/
     edgar_tags.py  # ordered XBRL tag fallbacks per concept
     yf.py          # prices, quarterlies, estimates, dividends, ^TNX
     universe.py    # S&P 500 constituents + GICS + CIK
+    gics.py        # static GICS sub-industry → industry map; run stops on unknown strings
   valuation/     # pure functions: dcf, multiples, graham, financials, utilities, reits
   screen/        # routing, leg combination, quality gate, screen rule, high conviction
   report/        # Jinja2 templates → static HTML
