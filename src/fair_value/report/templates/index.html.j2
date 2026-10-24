@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S&amp;P 500 Fair Value Screen — {{ result.run_date.isoformat() }}</title>
+<style>
+  :root {
+    --bg: #fbfbf9; --fg: #1d1d1b; --muted: #6b6b66; --line: #e3e2dc; --panel: #ffffff;
+    --accent: #1f5f8b; --good: #2e7d4f; --bad: #a33a2a; --warn: #8a6a12; --chip: #f0efe9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161614; --fg: #ecebe6; --muted: #a09f98; --line: #34332f; --panel: #1f1e1b;
+      --accent: #7fb3d8; --good: #7cc79a; --bad: #e08b7c; --warn: #d9b85c; --chip: #2a2925;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1200px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 32px 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+  .stat b { display: block; font-size: 18px; }
+  .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--panel); font-weight: 600; color: var(--muted); }
+  td.l, th.l { text-align: left; }
+  tr:last-child td { border-bottom: none; }
+  .ok { color: var(--good); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+  .chip { display: inline-block; background: var(--chip); border-radius: 4px; padding: 0 5px; margin: 0 2px 2px 0; font-size: 12px; }
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; }
+  summary { cursor: pointer; padding: 8px 12px; }
+  details > div { padding: 0 12px 12px; }
+  details table { font-size: 13px; }
+  .reason { color: var(--muted); }
+  footer { margin-top: 40px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); padding-top: 12px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+<h1>S&amp;P 500 Fair Value Screen</h1>
+<p class="sub">
+  Run date {{ result.run_date.isoformat() }} · 10-year Treasury {{ market.treasury | pct(3) }} ·
+  A-rated yield {{ market.a_yield.value | pct(3) }}{% if market.a_yield.overridden %} (override){% else %} (Treasury + {{ market.a_yield.spread | pct(2) }}, S2){% endif %} ·
+  beta through {{ market.last_month.strftime("%b %Y") }}
+</p>
+
+<div class="stats">
+  <div class="stat"><b>{{ counts.constituents }}</b>constituents</div>
+  <div class="stat"><b>{{ counts.valued }}</b>with a fair value</div>
+  <div class="stat"><b>{{ counts.no_fair_value }}</b>no fair value</div>
+  <div class="stat"><b>{{ counts.undervalued }}</b>undervalued</div>
+  <div class="stat"><b>{{ counts.high_conviction }}</b>high conviction</div>
+</div>
+
+{% macro header() %}
+<tr>
+  <th class="l">Ticker</th><th class="l">Sector</th><th class="l">Model</th><th>Price</th>
+  <th>DCF / DDM</th><th>Multiples</th><th>Graham</th><th>Fair value</th><th>Discount</th>
+  <th class="l">Status</th><th class="l">Quality gate</th><th class="l">Undervalued</th>
+</tr>
+{% endmacro %}
+{% macro line(r) %}
+<tr>
+  <td class="l"><a href="#{{ r.ticker }}">{{ r.ticker }}</a></td>
+  <td class="l">{{ r.sector }}</td>
+  <td class="l">{{ model_label(r) }}</td>
+  <td>{{ r.price | money }}</td>
+  <td>{{ r.dcf | money }}</td>
+  <td>{{ r.multiples | money }}</td>
+  <td>{{ r.graham | money }}</td>
+  <td>{{ r.fair_value | money }}</td>
+  <td class="{{ 'ok' if r.discount is not none and r.discount >= params.screen_discount else '' }}">{{ r.discount | pct }}</td>
+  <td class="l {{ 'ok' if r.status == 'ok' else ('warn' if r.status == 'disputed' else 'reason') }}">{{ r.status }}</td>
+  <td class="l">
+    {% if r.gate_passed is none %}{% elif r.gate_passed %}<span class="ok">pass</span>
+    {% else %}<span class="bad">fail</span>: {{ r.gate_failed | join("; ") }}{% endif %}
+  </td>
+  <td class="l">{% if r.undervalued %}<b class="ok">Yes</b>{% if r.high_conviction %} · high conviction{% endif %}{% endif %}</td>
+</tr>
+{% endmacro %}
+
+<h2>Undervalued, by discount</h2>
+{% if undervalued %}
+<div class="scroll"><table>{{ header() }}{% for r in undervalued %}{{ line(r) }}{% endfor %}</table></div>
+{% else %}
+<p class="reason">No constituent passed all three tests: fair value defined, discount at least {{ params.screen_discount | pct(0) }}, quality gate passed.</p>
+{% endif %}
+
+<h2>All constituents</h2>
+<div class="scroll"><table>{{ header() }}{% for r in rows %}{{ line(r) }}{% endfor %}</table></div>
+
+<h2>The work behind each number</h2>
+{% for r in rows %}
+<details id="{{ r.ticker }}">
+  <summary><b>{{ r.ticker }}</b> {{ r.name }} · {{ model_label(r) or "excluded" }} · {{ r.status }}{% if r.fair_value is not none %} · fair value {{ r.fair_value | money }}{% endif %}</summary>
+  <div>
+    {% if r.reason %}<p class="reason">No fair value: {{ r.reason }}</p>{% endif %}
+    {% if r.substitutions %}<p>Substitutions: {% for s in r.substitutions %}<span class="chip">{{ s }}</span>{% endfor %}</p>{% endif %}
+    {% set d = r.detail %}
+    {% if d.combined %}<p>Combination: {% for leg, w in d.combined.weights.items() %}{{ leg }} {{ w | pct(0) }}{% if not loop.last %} + {% endif %}{% endfor %}{% if d.combined.gap is not none %} · legs {{ d.combined.gap | pct }} apart{% endif %}</p>{% endif %}
+    {% if d.wacc %}
+    <p>WACC {{ d.wacc.value | pct(2) }}{% if d.wacc.floored %} (floored from {{ d.wacc.computed | pct(2) }}){% endif %} · cost of equity {{ d.wacc.cost_of_equity | pct(2) }} · cost of debt {{ d.wacc.cost_of_debt | pct(2) }} · tax {{ d.wacc.tax_rate | pct(1) }} · debt weight {{ d.wacc.debt_weight | pct(1) }}{% if d.debt_weight.net_cash %} (net cash){% endif %}</p>
+    {% endif %}
+    {% if d.dcf and d.dcf.base %}
+    {% set b = d.dcf.base %}
+    <p>DCF: EV {{ b.enterprise_value | money }} · terminal value {{ b.terminal_share | pct }} of EV · mature ROIC {{ b.mature_roic | pct(2) }} · per share {{ d.dcf.per_share | money }}</p>
+    <div class="scroll"><table>
+      <tr><th class="l">Year</th>{% for y in b.years %}<th>{{ y.year }}</th>{% endfor %}<th>11</th></tr>
+      <tr><td class="l">Growth</td>{% for y in b.years %}<td>{{ y.growth | pct }}</td>{% endfor %}<td>{{ b.year11.growth | pct }}</td></tr>
+      <tr><td class="l">EBIT margin</td>{% for y in b.years %}<td>{{ y.margin | pct }}</td>{% endfor %}<td>{{ b.year11.margin | pct }}</td></tr>
+      <tr><td class="l">ROIC</td>{% for y in b.years %}<td>{{ y.roic | pct }}</td>{% endfor %}<td>{{ b.year11.roic | pct }}</td></tr>
+      <tr><td class="l">FCFF</td>{% for y in b.years %}<td>{{ y.fcff | money }}</td>{% endfor %}<td>{{ b.year11.fcff | money }}</td></tr>
+    </table></div>
+    {% endif %}
+    {% if d.multiples %}
+    {% set mu = d.multiples %}
+    <p>Multiples ({{ mu.method }}), peers at {{ mu.peer_set.level }} level: {{ mu.peer_set.peers | map(attribute="ticker") | join(", ") or "none" }}.
+    {% for k, v in mu.medians.items() %}Median {{ k }} {{ "%.1f" | format(v) }}{% if k in mu.per_share %} → {{ mu.per_share[k] | money }}{% endif %}. {% endfor %}</p>
+    {% endif %}
+    {% if d.graham %}<p>Graham: {% if d.graham.eligible %}{{ d.graham.value | money }}{% else %}not eligible ({{ d.graham.reasons | join("; ") }}){% endif %}</p>{% endif %}
+    {% if d.ddm %}<p>DDM: {% if d.ddm.value is not none %}{{ d.ddm.next_dividend | money }} / ({{ d.ddm.cost_of_equity | pct(2) }} − {{ d.ddm.growth | pct(2) }}) = {{ d.ddm.value | money }}{% else %}empty ({{ d.ddm.reason }}){% endif %}</p>{% endif %}
+    {% if d.sector_pe %}<p>Sector P/E: {% if d.sector_pe.value is not none %}{{ "%.1f" | format(d.sector_pe.median_pe) }} × EPS = {{ d.sector_pe.value | money }}{% else %}{{ d.sector_pe.reason }}{% endif %}</p>{% endif %}
+    {% if d.ffo %}<p>Normalized FFO per share {{ d.ffo.value | money }} ({{ d.ffo.rule }}; latest {{ d.ffo.latest | money }}, 5-year average {{ d.ffo.average | money }}){% if d.p_ffo %} × median P/FFO {{ "%.1f" | format(d.p_ffo.median_p_ffo) }}{% endif %}</p>{% endif %}
+    {% if d.justified_pb %}<p>Justified P/B {{ "%.2f" | format(d.justified_pb.price_to_book) }} = ({{ d.justified_pb.normalized_roe | pct(2) }} − {{ d.justified_pb.growth | pct(2) }}) / ({{ d.justified_pb.cost_of_equity | pct(2) }} − {{ d.justified_pb.growth | pct(2) }}) × BVPS {{ d.justified_pb.book_value_per_share | money }}</p>{% endif %}
+    {% if d.gate %}
+    <p>Quality gate:</p>
+    <ul>{% for c in d.gate.checks %}<li class="{{ 'ok' if c.passed else ('bad' if c.passed == false else 'reason') }}">{{ c.name }}: {{ c.detail }}{% if c.passed is none %} (not applicable){% endif %}</li>{% endfor %}</ul>
+    {% endif %}
+    {% if d.dcf_error %}<p class="reason">DCF: {{ d.dcf_error }}</p>{% endif %}
+    {% if r.notes %}<ul class="reason">{% for n in r.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+</details>
+{% endfor %}
+
+<footer>
+  Not investment advice. This report is the output of a fixed, mechanical screen (docs/SPEC.md) run on public data
+  from SEC EDGAR and Yahoo Finance; it can be wrong where the data is wrong or incomplete. Substitution codes (S1–S12)
+  and clarifications (C1–C23) are defined in docs/DATA.md.
+</footer>
+</main>
+</body>
+</html>

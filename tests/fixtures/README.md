@@ -1,6 +1,6 @@
 # Test fixtures
 
-Real provider data captured on **2026-10-22** by `scripts/data_spike.py`. Tests read these files and never call the network. The EDGAR files were re-captured with `--edgar-only` on 2026-10-22 (debt, cash and interest-income tags) and 2026-10-23 (intangible-asset tags); the yfinance and Wikipedia files are from 2026-10-22.
+Real provider data captured on **2026-10-22** by `scripts/data_spike.py`. Tests read these files and never call the network. The EDGAR files were re-captured with `--edgar-only` on 2026-10-22 (debt, cash and interest-income tags) and 2026-10-23 (intangible-asset tags); the yfinance and Wikipedia files are from 2026-10-22, except `splits.csv` (stock split history, C24), captured on 2026-10-24.
 
 | Path | Source | Contents |
 |---|---|---|

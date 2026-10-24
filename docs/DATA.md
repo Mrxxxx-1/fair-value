@@ -22,7 +22,7 @@ Status key:
 | GICS industry (middle level, for peer widening) | Peer sets | Not in the Wikipedia table. A static map checked in from the published MSCI/S&P GICS structure (`data/gics.py`) | verified, with rule (GICS map) |
 | Latest close, share class | Price | yfinance daily history: the close of the last session **before the run date**. A session on the run date is skipped, because during market hours yfinance reports the live price there. Wikipedia symbols use `.` (`BRK.B`, `BF.B`); yfinance and SEC's ticker map use `-` | verified, with rule |
 | 5-year monthly beta vs S&P 500 | Cost of equity | Compute from 60 monthly returns of ticker and `^GSPC` (yfinance gives 72 months for 6 years) | verified |
-| 10-year Treasury yield | Cost of equity | yfinance `^TNX`, quoted in percent (4.953 on 2026-10-22 = 4.953%), so divide by 100. Fail the run if the result is outside 0.5%–10% | verified |
+| 10-year Treasury yield | Cost of equity | yfinance `^TNX`, quoted in percent, so divide by 100; the last close before the run date (C25). Fail the run if the result is outside 0.5%–10% | verified |
 | A-rated corporate bond yield | Cost of debt floor | `^TNX` yield + 1.00% fixed spread, or the `--a-rated-yield` override (S2) | verified |
 | Annual revenue (10+ years) | 7-year medians, growth | EDGAR, 7 tags in priority order; 17–19 years for every mature sample company | verified, with rule (tag fallbacks) |
 | Annual EBIT | Normalization, coverage | EDGAR `OperatingIncomeLoss`. **XOM never tags it; JNJ stopped after 2014** | verified, with S5 |
@@ -103,7 +103,7 @@ FFO per share = FFO / diluted shares
 - This never drops a company or produces `no fair value`.
 - It also applies to companies that have pension plans but tag no consolidated liability (KO). The row records that S4 was applied. yfinance's "current" pension rows aren't used as a fallback: MSFT shows $14.9B there, which looks like accrued compensation, not a pension.
 
-S5–S9 below were decided after the data spike of 2026-10-22 (proposals D1–D6). S10–S12 and the clarifications C1–C6 were decided on 2026-10-22, after the valuation layer was built; C7, C8 and the S10 lease strip on 2026-10-23, C9–C16 later that day, C17–C22 on 2026-10-24, and C23 later that day.
+S5–S9 below were decided after the data spike of 2026-10-22 (proposals D1–D6). S10–S12 and the clarifications C1–C6 were decided on 2026-10-22, after the valuation layer was built; C7, C8 and the S10 lease strip on 2026-10-23, C9–C16 later that day, C17–C22 on 2026-10-24, C23 later that day, and C24–C25 on 2026-10-24.
 
 ### S5. EBIT when operating income isn't tagged
 
@@ -234,9 +234,13 @@ Owner rulings where SPEC.md is ambiguous. Code cites them by ID.
   - A utility whose dividend growth is not 3 points below its cost of equity gets an empty dividend leg; growth isn't lowered to fit.
   - Financial return on equity uses year-end book equity.
 - **C23. Short share history.** When the diluted share history can't give the three-year growth rate (fewer than 4 consecutive fiscal years, no latest year, or a non-positive starting count), the dilution check fails, with the reason on the row. The fair value stands; the name just can't pass the quality gate.
+- **C24. Share splits.** Every EDGAR value records the filing date of the 10-K it came from. yfinance prices are split-adjusted, but a share count last filed before a split is not, so each diluted share count is multiplied by the split ratios (yfinance split history) dated after its filing date and up to the run date. A reverse split divides. The adjusted counts feed everything that uses shares: market equity, per-share values, share growth, FFO and FCF per share. Each adjusted year is noted on the row. Per-share EDGAR series (EPS, dividends per share) are not rescaled.
+- **C25. ^TNX date.** The 10-year Treasury yield is the last ^TNX close before the run date, the same rule as stock prices. A row on the run date can be a live intraday quote.
 
 ## Caching and keys
 
 - Raw provider responses go to `data/raw/<source>/<run date>/`. `data/` is gitignored. EDGAR is cached as the original JSON. yfinance is cached as CSV plus `info.json`, in the same layout as `tests/fixtures/yfinance`, so the run cache and the tests share one loader.
 - A run date fixes the snapshot, so a re-run on the same date never refetches.
+- Price windows are anchored to the run date (6 years of monthly closes, 14 days of daily closes up to the run date), so a past `--date` still finds the closes before it (C25). Statements, estimates and `info` are always the current ones, so a past run date is not a full point-in-time replay.
+- A cached ticker without `splits.csv` (cached before C24) gets its split history fetched once; the rest of the cache isn't refetched.
 - Keys and contact details (`SEC_USER_AGENT`, later FMP) live in environment variables or `~/.openbb_platform/user_settings.json`. Never in the repo.

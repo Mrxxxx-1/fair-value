@@ -31,6 +31,7 @@ class Fact:
     value: float
     source: str  # the XBRL tag, or the formula used to derive the value
     substitution: str | None = None  # DATA.md substitution ID, when one applied
+    filed: date | None = None  # filing date of the 10-K the value came from (C24)
 
 
 Series = dict[date, Fact]
@@ -43,8 +44,9 @@ def _pick_unit(units: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
     return next(iter(units.values()))
 
 
-def _annual_values(records: list[dict[str, Any]]) -> dict[date, float]:
-    """Fiscal-year values from 10-K filings, keyed by period end. Latest filing wins."""
+def _annual_records(records: list[dict[str, Any]]) -> dict[date, tuple[str, float]]:
+    """Fiscal-year (filing date, value) from 10-K filings, keyed by period end. Latest
+    filing wins."""
     best: dict[date, tuple[str, float]] = {}
     for rec in records:
         if rec.get("form") not in ANNUAL_FORMS:
@@ -58,7 +60,12 @@ def _annual_values(records: list[dict[str, Any]]) -> dict[date, float]:
         filed = rec["filed"]
         if end not in best or filed >= best[end][0]:
             best[end] = (filed, float(rec["val"]))
-    return {end: val for end, (_, val) in best.items()}
+    return best
+
+
+def _annual_values(records: list[dict[str, Any]]) -> dict[date, float]:
+    """Fiscal-year values from 10-K filings, keyed by period end. Latest filing wins."""
+    return {end: val for end, (_, val) in _annual_records(records).items()}
 
 
 class CompanyFacts:
@@ -76,9 +83,9 @@ class CompanyFacts:
             body = self._gaap.get(tag)
             if body is None:
                 continue
-            for end, value in _annual_values(_pick_unit(body["units"])).items():
+            for end, (filed, value) in _annual_records(_pick_unit(body["units"])).items():
                 if end not in merged:
-                    merged[end] = Fact(end, value, tag)
+                    merged[end] = Fact(end, value, tag, filed=date.fromisoformat(filed))
         return dict(sorted(merged.items()))
 
     def interest_expense(self, fallback: dict[date, float] | None = None) -> Series:
@@ -122,7 +129,7 @@ class CompanyFacts:
         out = self.concept("diluted_shares")
         for end, fact in self.concept("basic_shares").items():
             if end not in out:
-                out[end] = Fact(end, fact.value, fact.source, "S7")
+                out[end] = Fact(end, fact.value, fact.source, "S7", fact.filed)
         return dict(sorted(out.items()))
 
     def minority_interest(self) -> Series:

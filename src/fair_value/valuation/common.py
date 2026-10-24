@@ -1,10 +1,13 @@
 """Shared pieces of the valuation layer: the missing-input error and series helpers."""
 
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import date
 from itertools import pairwise
 from math import isclose
 from statistics import median
+
+from fair_value.data.edgar import Fact
 
 # Consecutive fiscal-year ends are 52/53 weeks apart (DATA.md, "Annual values only").
 YEAR_GAP_DAYS = (350, 380)
@@ -55,3 +58,27 @@ def latest(series: Mapping[date, float], what: str) -> tuple[date, float]:
 
 def median_of(values: list[float]) -> float:
     return float(median(values))
+
+
+def split_adjusted(
+    shares: Mapping[date, Fact], splits: Mapping[date, float], through: date
+) -> tuple[dict[date, Fact], list[str]]:
+    """C24: scale EDGAR share counts by the stock splits after each value's filing date
+    (up to `through`, the run date), so they match split-adjusted prices. A value whose
+    filing predates a 10-for-1 split is multiplied by 10; a reverse split (ratio < 1)
+    divides. Values without a filing date are left as they are. Returns the adjusted
+    series and a note for each year that changed."""
+    out: dict[date, Fact] = {}
+    notes: list[str] = []
+    for end, fact in sorted(shares.items()):
+        factor = 1.0
+        if fact.filed is not None:
+            for when, ratio in splits.items():
+                if fact.filed < when <= through:
+                    factor *= ratio
+        if factor != 1.0:
+            out[end] = replace(fact, value=fact.value * factor)
+            notes.append(f"C24: {end} diluted shares x{factor:g} for splits after {fact.filed}")
+        else:
+            out[end] = fact
+    return out, notes

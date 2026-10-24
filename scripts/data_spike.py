@@ -194,6 +194,10 @@ def yfinance_probe(symbol: str, out_dir: Path) -> dict[str, Any]:
     except Exception as exc:  # yfinance raises a variety of errors on missing data
         result["revenue_estimate_error"] = repr(exc)
 
+    splits = t.splits
+    if not splits.empty:
+        splits.to_csv(out_dir / "splits.csv")
+    result["splits"] = len(splits.index)
     divs = t.dividends
     result["dividend_payments"] = len(divs.index)
     if not divs.empty:

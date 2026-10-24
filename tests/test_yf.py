@@ -120,16 +120,24 @@ def test_dividend_rate():
 
 
 class TestTnx:
-    def test_quote_divided_by_100(self):
+    def test_last_close_before_the_run_date(self):
+        # C25: tnx_daily.csv has 5.146 on 2026-10-21 and 4.953 (live) on the run date
         market = yf.load_market(FIXTURES / "yfinance" / "_market")
-        assert yf.tnx_yield(market) == pytest.approx(0.04953, abs=1e-6)
+        assert yf.tnx_yield(market, date(2026, 10, 22)) == pytest.approx(0.05146, abs=1e-6)
+        assert yf.tnx_yield(market, date(2026, 10, 23)) == pytest.approx(0.04953, abs=1e-6)
 
     def test_out_of_range_quote_fails_the_run(self):
         market = yf.MarketRaw(
-            gspc_monthly=pd.DataFrame(), tnx_daily=pd.DataFrame({"Close": [42.5]})
+            gspc_monthly=pd.DataFrame(),
+            tnx_daily=pd.DataFrame({"Close": [42.5]}, index=["2026-10-21"]),
         )
         with pytest.raises(ValueError, match="quote scale"):
-            yf.tnx_yield(market)
+            yf.tnx_yield(market, date(2026, 10, 22))
+
+    def test_no_close_before_the_run_date(self):
+        market = yf.load_market(FIXTURES / "yfinance" / "_market")
+        with pytest.raises(ValueError, match="no \\^TNX close"):
+            yf.tnx_yield(market, date(2026, 10, 1))
 
 
 def test_save_and_load_round_trip(tmp_path):

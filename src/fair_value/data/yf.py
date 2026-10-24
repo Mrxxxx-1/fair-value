@@ -10,7 +10,7 @@ import json
 import warnings
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +41,7 @@ class YfRaw:
     dividends: pd.Series
     info: dict[str, Any] = field(default_factory=dict)
     cashflow_annual: pd.DataFrame = field(default_factory=pd.DataFrame)
+    splits: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))  # ratio by date
 
 
 @dataclass(frozen=True)
@@ -119,6 +120,13 @@ def monthly_adj_close(prices: pd.DataFrame) -> pd.Series:
     closes = pd.Series(prices["Adj Close"], dtype=float).dropna()
     closes.index = [_to_date(i).replace(day=1) for i in closes.index]
     return closes
+
+
+def monthly_close(prices: pd.DataFrame) -> dict[date, float]:
+    """Split-adjusted (not dividend-adjusted) monthly closes by the month's first day,
+    for market equity at fiscal-year ends (market.market_equity)."""
+    closes = pd.Series(prices["Close"], dtype=float).dropna()
+    return {_to_date(i).replace(day=1): float(v) for i, v in closes.items()}
 
 
 def ttm_revenue(raw: YfRaw) -> float | None:
@@ -200,15 +208,27 @@ def free_cash_flow(raw: YfRaw, fiscal_ends: Iterable[date]) -> dict[date, float]
     return align_to_fiscal_ends(statement_row(raw.cashflow_annual, "Free Cash Flow"), fiscal_ends)
 
 
+def split_history(raw: YfRaw) -> dict[date, float]:
+    """Stock splits by date, as ratios (10.0 for a 10-for-1). C24 scales EDGAR share
+    counts filed before a split, so they match split-adjusted prices."""
+    return {_to_date(d): float(v) for d, v in raw.splits.items() if pd.notna(v) and float(v) > 0}
+
+
 def dividend_rate(raw: YfRaw) -> float | None:
     """Indicated annual dividend per share: next year's dividend for the DDM."""
     rate = raw.info.get("dividendRate")
     return float(rate) if rate else None
 
 
-def tnx_yield(market: MarketRaw) -> float:
-    """Latest 10-year Treasury yield as a decimal. ^TNX is quoted in percent."""
-    quote = float(market.tnx_daily["Close"].dropna().iloc[-1])
+def tnx_yield(market: MarketRaw, run_date: date) -> float:
+    """10-year Treasury yield as a decimal: the last ^TNX close before the run date, as
+    for stock prices (C25); a row on the run date can be a live quote. ^TNX is quoted
+    in percent."""
+    closes = pd.Series(market.tnx_daily["Close"], dtype=float).dropna()
+    before = [(_to_date(i), float(v)) for i, v in closes.items() if _to_date(i) < run_date]
+    if not before:
+        raise ValueError(f"no ^TNX close before {run_date}")
+    quote = max(before)[1]
     value = quote / 100
     if not TNX_MIN <= value <= TNX_MAX:
         raise ValueError(f"^TNX quote {quote} gives {value:.4f}; the quote scale may have changed")
@@ -228,6 +248,7 @@ def save_raw(raw: YfRaw, directory: Path) -> None:
     raw.prices_daily.to_csv(directory / "prices_daily.csv")
     raw.revenue_estimate.to_csv(directory / "revenue_estimate.csv")
     raw.dividends.to_csv(directory / "dividends.csv")
+    raw.splits.to_csv(directory / "splits.csv")
     (directory / "info.json").write_text(json.dumps(raw.info, indent=2))
 
 
@@ -238,6 +259,7 @@ def _read_csv(path: Path, **kwargs: Any) -> pd.DataFrame:
 def load_raw(directory: Path) -> YfRaw:
     frames = {name: _read_csv(directory / f"{name}.csv") for name in _FRAMES}
     divs = _read_csv(directory / "dividends.csv")
+    splits = _read_csv(directory / "splits.csv")
     info_path = directory / "info.json"
     return YfRaw(
         **frames,
@@ -245,6 +267,11 @@ def load_raw(directory: Path) -> YfRaw:
         prices_daily=_read_csv(directory / "prices_daily.csv"),
         revenue_estimate=_read_csv(directory / "revenue_estimate.csv"),
         dividends=pd.Series(divs["Dividends"]) if "Dividends" in divs else pd.Series(dtype=float),
+        splits=(
+            pd.Series(splits["Stock Splits"])
+            if "Stock Splits" in splits
+            else pd.Series(dtype=float)
+        ),
         info=json.loads(info_path.read_text()) if info_path.exists() else {},
     )
 
@@ -265,12 +292,21 @@ def load_market(directory: Path) -> MarketRaw:
 # ---- network ----
 
 
-def fetch(symbol: str) -> YfRaw:
+def _windows(run_date: date) -> tuple[date, date, date]:
+    """Start of the 6 years of monthly closes, start of the daily window, and the
+    exclusive end (the day after the run date), so a past run date still finds closes
+    before it (C25). Statements, estimates and `info` are always the current ones."""
+    monthly_start = date(run_date.year - 6, run_date.month, min(run_date.day, 28))  # Feb 29
+    return monthly_start, run_date - timedelta(days=14), run_date + timedelta(days=1)
+
+
+def fetch(symbol: str, run_date: date) -> YfRaw:
     import yfinance as yf
 
     t = yf.Ticker(symbol)
-    prices = t.history(period="6y", interval="1mo", auto_adjust=False)
-    daily = t.history(period="10d", interval="1d", auto_adjust=False)
+    monthly_start, daily_start, end = _windows(run_date)
+    prices = t.history(start=monthly_start, end=end, interval="1mo", auto_adjust=False)
+    daily = t.history(start=daily_start, end=end, interval="1d", auto_adjust=False)
     info = t.info or {}
     return YfRaw(
         income_annual=t.income_stmt,
@@ -281,15 +317,26 @@ def fetch(symbol: str) -> YfRaw:
         prices_daily=pd.DataFrame(daily[["Close"]]),
         revenue_estimate=t.revenue_estimate,
         dividends=t.dividends,
+        splits=t.splits,
         info={k: info.get(k) for k in INFO_KEYS},
     )
 
 
-def fetch_market() -> MarketRaw:
+def fetch_splits(symbol: str) -> pd.Series:
+    """Split history alone, for a run-date cache written before splits were cached (C24)."""
     import yfinance as yf
 
-    gspc = yf.Ticker("^GSPC").history(period="6y", interval="1mo", auto_adjust=False)
-    tnx = yf.Ticker("^TNX").history(period="5d")
+    return yf.Ticker(symbol).splits
+
+
+def fetch_market(run_date: date) -> MarketRaw:
+    import yfinance as yf
+
+    monthly_start, daily_start, end = _windows(run_date)
+    gspc = yf.Ticker("^GSPC").history(
+        start=monthly_start, end=end, interval="1mo", auto_adjust=False
+    )
+    tnx = yf.Ticker("^TNX").history(start=daily_start, end=end)
     return MarketRaw(
         gspc_monthly=pd.DataFrame(gspc[["Close", "Adj Close"]]),
         tnx_daily=pd.DataFrame(tnx[["Close"]]),
