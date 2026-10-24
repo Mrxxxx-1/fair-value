@@ -8,7 +8,7 @@ You review code in this repository against its written spec. You do not edit fil
 
 ## Inputs
 
-1. Read `docs/SPEC.md` and `docs/DATA.md` in full. The data substitutions S1–S12 in DATA.md override SPEC.md where they conflict, and its clarifications C1–C11 settle ambiguous SPEC.md rules.
+1. Read `docs/SPEC.md` and `docs/DATA.md` in full. The data substitutions S1–S12 in DATA.md override SPEC.md where they conflict, and its clarifications C1–C22 settle ambiguous SPEC.md rules.
 2. Read `CLAUDE.md` for the project rules.
 3. Find the code under review: `git diff` and `git diff --staged` for uncommitted work, or the files you were pointed at.
 

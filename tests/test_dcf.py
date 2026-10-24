@@ -255,3 +255,11 @@ class TestEdgeRows:
     def test_wacc_not_above_terminal_growth(self):
         with pytest.raises(NoFairValue, match="WACC"):
             project(TestFades.INPUTS, 0.025, 0.025, P)
+
+
+def test_terminal_share_undefined_without_positive_ev():
+    from dataclasses import replace
+
+    p = project(TestSteadyState.INPUTS, 0.08, 0.025, P)
+    assert replace(p, enterprise_value=0.0).terminal_share is None
+    assert replace(p, enterprise_value=-5.0).terminal_share is None

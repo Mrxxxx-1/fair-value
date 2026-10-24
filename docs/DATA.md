@@ -37,6 +37,7 @@ Status key:
 | Non-recurring gains and charges | Normalized EBIT | yfinance `Special Income Charges` / `Total Unusual Items`. **Missing for AAPL and XOM** | verified, with S8 |
 | Diluted shares, 3-year share growth | Per-share, quality gate | EDGAR `WeightedAverageNumberOfDilutedSharesOutstanding`. **XOM tags only basic shares after 2013** | verified, with S7 |
 | Minority interests | EV → equity bridge | EDGAR `MinorityInterest`. Not tagged by companies that have none (AAPL, MSFT, NVDA, JPM) | verified, with S9 |
+| Free cash flow | Quality gate (share dilution exception) | yfinance cash-flow statement `Free Cash Flow`, about 4 years | verified, with C17 |
 | Interest income | Normalized EPS (net interest) | EDGAR interest-income tags, else yfinance `Interest Income` | verified, with S12 |
 | Lease liabilities | EV → equity bridge | EDGAR `OperatingLeaseLiability`, 5–11 years (ASC 842 started in 2019); 0 when missing (S4) | verified |
 | Unfunded pensions | EV → equity bridge | EDGAR net pension liability tags (see rules). Tagged by XOM, JNJ, DUK, JPM, CAT, KVUE; **not by KO**, which has plans; 0 when missing (S4) | verified, with S4 |
@@ -102,7 +103,7 @@ FFO per share = FFO / diluted shares
 - This never drops a company or produces `no fair value`.
 - It also applies to companies that have pension plans but tag no consolidated liability (KO). The row records that S4 was applied. yfinance's "current" pension rows aren't used as a fallback: MSFT shows $14.9B there, which looks like accrued compensation, not a pension.
 
-S5–S9 below were decided after the data spike of 2026-10-22 (proposals D1–D6). S10–S12 and the clarifications C1–C6 were decided on 2026-10-22, after the valuation layer was built; C7, C8 and the S10 lease strip on 2026-10-23, and C9–C11 later that day.
+S5–S9 below were decided after the data spike of 2026-10-22 (proposals D1–D6). S10–S12 and the clarifications C1–C6 were decided on 2026-10-22, after the valuation layer was built; C7, C8 and the S10 lease strip on 2026-10-23, C9–C16 later that day, and C17–C22 on 2026-10-24.
 
 ### S5. EBIT when operating income isn't tagged
 
@@ -211,6 +212,27 @@ Owner rulings where SPEC.md is ambiguous. Code cites them by ID.
   - With neither goodwill nor intangibles tagged (AAPL, XOM), or only indefinite-lived trademarks (KO), the company is ineligible. Trademarks alone are only part of indefinite-lived intangibles.
 - **C10. Multiples leg with no value.** When no peer has a usable multiple, or the EV/Sales margin band is empty, the multiples leg has no value and combines as not positive. With a positive DCF, the fair value is the DCF alone, status `disputed`. With no positive leg, the result is `no fair value`.
 - **C11. EV/Sales peers.** The 5 pp EBIT-margin band is applied after the peer set is widened (sub-industry → industry → sector on the 5-name count). Widening doesn't run again when the band leaves fewer than 5 peers.
+- **C12. Financials with no dividend tag.** When a financial has no dividend per share tagged for the latest fiscal year, that year's dividend counts as 0, and the zero is recorded on the row. Retention is then 100%, and g is the lesser of 2.5% and normalized ROE. This applies only to the financials payout. A utility with no dividend still has no dividend-discount value.
+- **C13. Financials with non-positive EPS.** A financial whose latest diluted EPS is zero or below is `no fair value`. Retention depends on dividends ÷ EPS, which doesn't exist when EPS isn't positive, and this model has no second leg.
+- **C14. Utilities without seven dividend-growth rates.** A utility whose history can't produce seven annual dividend-growth rates has an empty dividend leg, not `no fair value`. This covers a short history, a gap, and a zero year such as PG&E's suspension. The window is not shortened, and growth is not computed across a zero. A positive sector P/E value is then the fair value, status `disputed`, the same way a utility with no dividend is handled. If the P/E value is also missing, the name is `no fair value`.
+- **C15. Real Estate routing.**
+  - The REIT model covers equity REITs only: GICS industry group 6010.
+  - Real Estate Management & Development (industry group 6020; CBRE, CoStar) uses the operating model, and these companies are not REIT peers. With only two such names, their operating peer sets widen to the Real Estate sector under the ordinary peer rule.
+  - Mortgage REITs (40204010) stay in Financials.
+- **C16. REIT peer multiple.** A peer's trailing P/FFO is its current price divided by its synthetic normalized FFO per share, the same measure the target's value is applied to. A peer whose normalized FFO isn't positive stays out of the median.
+- **C17. Free cash flow per share** (quality gate, share dilution) is yfinance `Free Cash Flow` (re-keyed to the EDGAR fiscal-year end) divided by diluted shares. If either endpoint of the three-year window is missing or not positive, dilution above 3% a year fails the check.
+- **C18. Interest coverage** uses the latest fiscal year's EBIT (S5 where needed), not normalized EBIT. Interest expense is gross (S6, S12).
+- **C19. REIT leverage EBITDA** is the latest fiscal year's EBIT plus depreciation and amortization.
+- **C20. Financial normalized earnings** (quality gate) are normalized return on equity times the latest book equity.
+- **C21. Gate readings.**
+  - Leverage fails when EBITDA is not positive and there is net debt; a net-cash company passes.
+  - Coverage passes when there is no interest expense.
+  - In the share test, "that fast" means 3% a year.
+  - The terminal-value check does not apply to utilities. An operating company without a terminal-value share (no DCF, or EV not positive) fails it.
+- **C22. Single-leg edges.**
+  - A justified price to book that is not positive is `no fair value`.
+  - A utility whose dividend growth is not 3 points below its cost of equity gets an empty dividend leg; growth isn't lowered to fit.
+  - Financial return on equity uses year-end book equity.
 
 ## Caching and keys
 

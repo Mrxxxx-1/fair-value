@@ -59,3 +59,23 @@ def combine_operating(
         weights = {"DCF": params.dcf_weight, "multiples": params.multiples_weight}
         value = weights["DCF"] * dcf + weights["multiples"] * multiples
     return Combined("ok", value, gap, weights)
+
+
+def combine_utility(ddm: float | None, pe: float | None, params: Parameters) -> Combined:
+    """SPEC.md, "Utilities": both positive and within 25% → 0.50 DDM + 0.50 P/E value;
+    otherwise the lower positive value, disputed; no positive value → no fair value."""
+    legs = {"DDM": ddm, "P/E": pe}
+    positive = {k: v for k, v in legs.items() if v is not None and v > 0}
+    if not positive:
+        return Combined("no fair value", None, None, reason="no positive value")
+    if len(positive) < len(legs):
+        leg, value = next(iter(positive.items()))
+        missing = next(k for k in legs if k not in positive)
+        return Combined("disputed", value, None, {leg: 1.0}, f"{missing} value not positive")
+    assert ddm is not None and pe is not None
+    gap = max(ddm, pe) / min(ddm, pe) - 1
+    if not at_most(gap, params.agreement_limit):
+        leg, value = min(positive.items(), key=lambda kv: kv[1])
+        return Combined("disputed", value, gap, {leg: 1.0}, f"values {gap:.1%} apart")
+    weights = {"DDM": params.utility_ddm_weight, "P/E": params.utility_pe_weight}
+    return Combined("ok", weights["DDM"] * ddm + weights["P/E"] * pe, gap, weights)

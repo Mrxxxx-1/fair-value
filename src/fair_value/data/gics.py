@@ -12,9 +12,10 @@ a string that isn't here, or puts it in a different sector (DATA.md, "GICS indus
 """
 
 from collections.abc import Iterable
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
-from fair_value.data.universe import Constituent
+if TYPE_CHECKING:  # keeps this static map free of the network imports in universe.py
+    from fair_value.data.universe import Constituent
 
 
 class GicsSubIndustry(NamedTuple):
@@ -451,7 +452,7 @@ SUB_INDUSTRIES: dict[str, GicsSubIndustry] = {
 }
 
 
-def check_constituents(constituents: Iterable[Constituent]) -> None:
+def check_constituents(constituents: Iterable["Constituent"]) -> None:
     """Raise GicsMapError listing every sub-industry string that is missing from the
     map or whose map sector differs from Wikipedia's. Call before any valuation."""
     missing: set[str] = set()

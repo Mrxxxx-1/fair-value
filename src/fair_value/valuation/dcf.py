@@ -131,8 +131,11 @@ class Projection:
     enterprise_value: float
 
     @property
-    def terminal_share(self) -> float:
-        """PV of terminal value / EV, for the quality gate (under 75%)."""
+    def terminal_share(self) -> float | None:
+        """PV of terminal value / EV, for the quality gate (under 75%); None when EV
+        isn't positive, where the share has no meaning (the gate then fails)."""
+        if self.enterprise_value <= 0:
+            return None
         return self.pv_terminal / self.enterprise_value
 
 

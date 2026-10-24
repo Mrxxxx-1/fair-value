@@ -35,6 +35,12 @@ class Parameters(BaseModel):
     leverage_max_utility: float = 4.5  # same row, utilities
     leverage_max_reit: float = 6.5  # same row, REITs
 
+    # ---- SPEC.md, Quality gate (rules stated in the table, not the Parameters) ----
+    coverage_min_operating: float = 3.0  # "Interest coverage above 3x"
+    coverage_min_utility: float = 2.5  # utilities: "interest coverage above 2.5x"
+    share_growth_max: float = 0.03  # "grew no faster than 3% a year over three years"
+    share_growth_years: int = 3  # same row
+
     # ---- SPEC.md, Operating companies (rules stated in the text, not the table) ----
     tax_rate_years: int = 5  # "five-year median effective tax rate"
     capital_structure_years: int = 5  # "five-year average of book debt over ..."
@@ -70,6 +76,27 @@ class Parameters(BaseModel):
     graham_eps_years: int = 10  # "in at least 8 of the last 10 fiscal years"
     graham_eps_positive_min: int = 8  # same line
     graham_intangibles_max_share: float = 0.5  # "under half of book equity"
+
+    # SPEC.md, "Universe": routing by GICS code (screen/routing.py)
+    excluded_tickers: frozenset[str] = frozenset({"BRK.A", "BRK.B"})  # "Exclude Berkshire"
+    financials_sector_code: str = "40"  # "Financials | 40 | Justified price to book"
+    utilities_sector_code: str = "55"  # "Utilities | 55 | Dividend discount ..."
+    reit_industry_group_code: str = "6010"  # "REITs | 60": equity REITs only (C15)
+
+    # SPEC.md, "Financials"
+    financial_roe_years: int = 7  # "Normalized ROE is the 7-year median return on equity"
+    financial_growth_cap: float = 0.025  # "g is the lesser of 2.5% and retention x ROE"
+
+    # SPEC.md, "Utilities"
+    utility_dividend_growth_years: int = 7  # "7-year median dividend growth"
+    utility_growth_cap: float = 0.025  # "minimum(7-year median dividend growth, 2.5%)"
+    utility_min_spread: float = 0.03  # "g ... at least 3 percentage points below Ke"
+    utility_ddm_weight: float = 0.50  # "0.50 x DDM + 0.50 x P/E value"
+    utility_pe_weight: float = 0.50  # same row
+
+    # SPEC.md, "REITs"
+    reit_ffo_years: int = 5  # "the 5-year average"
+    reit_ffo_band: float = 0.20  # "latest ... within 20% of the 5-year average"
 
     # ---- DATA.md substitutions ----
     revenue_cagr_years: int = 5  # S1: 5-year historical revenue CAGR fallback

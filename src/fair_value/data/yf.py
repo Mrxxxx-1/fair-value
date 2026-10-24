@@ -40,6 +40,7 @@ class YfRaw:
     revenue_estimate: pd.DataFrame  # index: 0q, +1q, 0y, +1y
     dividends: pd.Series
     info: dict[str, Any] = field(default_factory=dict)
+    cashflow_annual: pd.DataFrame = field(default_factory=pd.DataFrame)
 
 
 @dataclass(frozen=True)
@@ -193,6 +194,12 @@ def interest_income(raw: YfRaw, fiscal_ends: Iterable[date]) -> dict[date, float
     return align_to_fiscal_ends(statement_row(raw.income_annual, "Interest Income"), fiscal_ends)
 
 
+def free_cash_flow(raw: YfRaw, fiscal_ends: Iterable[date]) -> dict[date, float]:
+    """Annual `Free Cash Flow` by EDGAR fiscal-year end, for the quality gate's FCF per
+    share (C17). yfinance gives about 4 years."""
+    return align_to_fiscal_ends(statement_row(raw.cashflow_annual, "Free Cash Flow"), fiscal_ends)
+
+
 def dividend_rate(raw: YfRaw) -> float | None:
     """Indicated annual dividend per share: next year's dividend for the DDM."""
     rate = raw.info.get("dividendRate")
@@ -210,7 +217,7 @@ def tnx_yield(market: MarketRaw) -> float:
 
 # ---- cache layout (same as tests/fixtures/yfinance) ----
 
-_FRAMES = ("income_annual", "income_quarterly", "balance_annual")
+_FRAMES = ("income_annual", "income_quarterly", "balance_annual", "cashflow_annual")
 
 
 def save_raw(raw: YfRaw, directory: Path) -> None:
@@ -269,6 +276,7 @@ def fetch(symbol: str) -> YfRaw:
         income_annual=t.income_stmt,
         income_quarterly=t.quarterly_income_stmt,
         balance_annual=t.balance_sheet,
+        cashflow_annual=t.cashflow,
         prices_monthly=pd.DataFrame(prices[["Close", "Adj Close"]]),
         prices_daily=pd.DataFrame(daily[["Close"]]),
         revenue_estimate=t.revenue_estimate,

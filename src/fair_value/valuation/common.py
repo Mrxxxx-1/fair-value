@@ -41,6 +41,12 @@ def at_most(value: float, limit: float) -> bool:
     return value <= limit or isclose(value, limit, rel_tol=1e-9, abs_tol=1e-12)
 
 
+def below(value: float, limit: float) -> bool:
+    """Strictly `value < limit`, with float rounding at the boundary counted as equal
+    (so not below): 0.35 / 0.1 is 3.4999999999999996 in binary."""
+    return value < limit and not isclose(value, limit, rel_tol=1e-9, abs_tol=1e-12)
+
+
 def latest(series: Mapping[date, float], what: str) -> tuple[date, float]:
     if not series:
         raise NoFairValue(f"{what}: no value")
