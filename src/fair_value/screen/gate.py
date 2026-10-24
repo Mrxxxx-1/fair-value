@@ -73,8 +73,9 @@ def _coverage(ebit: float, interest: float, minimum: float) -> Check:
 
 @dataclass(frozen=True)
 class ShareGrowth:
-    share_cagr: float
+    share_cagr: float | None  # None when the share history can't give 3 years (C23)
     fcf_per_share_cagr: float | None
+    reason: str | None = None
 
 
 def share_growth(
@@ -84,12 +85,18 @@ def share_growth(
     params: Parameters,
 ) -> ShareGrowth:
     """Annual growth of diluted shares over the three years to the latest fiscal year,
-    and of free cash flow per share when it can be computed (both endpoints positive)."""
+    and of free cash flow per share when it can be computed (both endpoints positive).
+    C23: a share history that can't give the 3 years (short, a gap, no latest year, a
+    non-positive start) leaves no growth rate; the dilution check then fails and the
+    fair value stands."""
     n = params.share_growth_years
-    years = last_n(diluted_shares, n + 1, "diluted shares", latest_end)
+    try:
+        years = last_n(diluted_shares, n + 1, "diluted shares", latest_end)
+    except NoFairValue as missing:
+        return ShareGrowth(None, None, f"C23: {missing}")
     first, last = years[0][1], years[-1][1]
     if first <= 0:
-        raise NoFairValue("share growth: diluted shares not positive")
+        return ShareGrowth(None, None, "C23: diluted shares not positive at the start")
     share_cagr = (last / first) ** (1 / n) - 1
     fcf_cagr: float | None = None
     if fcf_per_share is not None:
@@ -113,6 +120,8 @@ def fcf_per_share(
 def _dilution(growth: ShareGrowth, params: Parameters) -> Check:
     limit = params.share_growth_max
     name = f"diluted shares grew <= {limit:.0%} a year over {params.share_growth_years} years"
+    if growth.share_cagr is None:
+        return Check(name, False, growth.reason or "no share growth rate")
     if at_most(growth.share_cagr, limit):
         return Check(name, True, f"{growth.share_cagr:.2%} a year")
     fcf = growth.fcf_per_share_cagr

@@ -18,7 +18,7 @@ Screens the S&P 500 for stocks trading at least 25% below a computed fair value,
   - S11: cash includes short-term investments
   - S12: signed net interest in normalized EPS
 
-  DATA.md's clarifications C1–C22 settle ambiguous SPEC.md rules: fade schedule, current margin, non-positive DCF, consensus base, sensitivity grid, semiconductors, capital structure 4 of 5, non-positive median margin, Graham with untagged intangibles, empty multiples leg, EV/Sales peers, financials payout and EPS, utilities' dividend leg, Real Estate routing, REIT peer multiple, and the quality-gate inputs C17–C22 (FCF per share, coverage EBIT, REIT EBITDA, financial earnings, gate readings, single-leg edges).
+  DATA.md's clarifications C1–C23 settle ambiguous SPEC.md rules: fade schedule, current margin, non-positive DCF, consensus base, sensitivity grid, semiconductors, capital structure 4 of 5, non-positive median margin, Graham with untagged intangibles, empty multiples leg, EV/Sales peers, financials payout and EPS, utilities' dividend leg, Real Estate routing, REIT peer multiple, and the quality-gate inputs C17–C23 (FCF per share, coverage EBIT, REIT EBITDA, financial earnings, gate readings, single-leg edges, short share history).
 
   Cite the ID in code and on output rows. The EDGAR handling rules in DATA.md (CIK overrides, unit preference, tag fallbacks) are mandatory too.
 

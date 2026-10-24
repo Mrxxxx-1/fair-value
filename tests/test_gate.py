@@ -147,13 +147,16 @@ def test_operating_company_without_terminal_share_fails():
     assert "terminal value < 75% of EV" in op(terminal_share=None).failed
 
 
-def test_share_growth_inputs():
-    from fair_value.valuation.common import NoFairValue
-
-    with pytest.raises(NoFairValue, match="4 fiscal years needed, 3"):
-        share_growth(dict.fromkeys(ENDS[1:], 1.0), None, ENDS[-1], P)
-    with pytest.raises(NoFairValue, match="not positive"):
-        share_growth(dict(zip(ENDS, [0.0, 1.0, 1.0, 1.0], strict=True)), None, ENDS[-1], P)
+def test_short_share_history_fails_the_dilution_check():
+    # C23: not no fair value; the dilution check fails and names the reason
+    short = share_growth(dict.fromkeys(ENDS[1:], 1.0), None, ENDS[-1], P)
+    assert short.share_cagr is None
+    assert short.reason is not None and "4 fiscal years needed, 3" in short.reason
+    g = op(growth=short)
+    assert g.failed == ("diluted shares grew <= 3% a year over 3 years",)
+    assert "C23" in g.checks[-1].detail
+    zero_start = share_growth(dict(zip(ENDS, [0.0, 1.0, 1.0, 1.0], strict=True)), None, ENDS[-1], P)
+    assert zero_start.share_cagr is None and "not positive" in (zero_start.reason or "")
     shares = dict(zip(ENDS, [100.0, 104.0, 108.0, 112.0], strict=True))
     # a negative FCF endpoint gives no FCF growth rate
     assert (
@@ -179,3 +182,27 @@ def test_financial_earnings_value():
     assert g.checks[0].detail == "60"  # 12% x 500
     # negative ROE x negative equity is positive, but the book-value check still fails
     assert financial_gate(-0.10, -100.0, -1.0).failed == ("book value per share positive",)
+
+
+@pytest.mark.parametrize(
+    ("shares", "reason"),
+    [
+        # 4 consecutive years ending 2024, but the latest fiscal year is 2025
+        ({date(y, 12, 31): 1.0 for y in range(2021, 2025)}, "no value for the latest fiscal year"),
+        # 2021, 2022, 2024, 2025: four years, but 2023 is missing
+        ({date(y, 12, 31): 1.0 for y in (2021, 2022, 2024, 2025)}, "not consecutive"),
+        (
+            {
+                date(y, 12, 31): v
+                for y, v in zip(range(2022, 2026), [-1.0, 1.0, 1.0, 1.0], strict=True)
+            },
+            "not positive",
+        ),
+    ],
+)
+def test_other_c23_cases_fail_the_check(shares, reason):
+    growth = share_growth(shares, None, date(2025, 12, 31), P)
+    assert growth.share_cagr is None
+    g = op(growth=growth)
+    assert g.failed == ("diluted shares grew <= 3% a year over 3 years",)
+    assert reason in g.checks[-1].detail and "C23" in g.checks[-1].detail

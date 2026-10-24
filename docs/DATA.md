@@ -103,7 +103,7 @@ FFO per share = FFO / diluted shares
 - This never drops a company or produces `no fair value`.
 - It also applies to companies that have pension plans but tag no consolidated liability (KO). The row records that S4 was applied. yfinance's "current" pension rows aren't used as a fallback: MSFT shows $14.9B there, which looks like accrued compensation, not a pension.
 
-S5–S9 below were decided after the data spike of 2026-10-22 (proposals D1–D6). S10–S12 and the clarifications C1–C6 were decided on 2026-10-22, after the valuation layer was built; C7, C8 and the S10 lease strip on 2026-10-23, C9–C16 later that day, and C17–C22 on 2026-10-24.
+S5–S9 below were decided after the data spike of 2026-10-22 (proposals D1–D6). S10–S12 and the clarifications C1–C6 were decided on 2026-10-22, after the valuation layer was built; C7, C8 and the S10 lease strip on 2026-10-23, C9–C16 later that day, C17–C22 on 2026-10-24, and C23 later that day.
 
 ### S5. EBIT when operating income isn't tagged
 
@@ -233,6 +233,7 @@ Owner rulings where SPEC.md is ambiguous. Code cites them by ID.
   - A justified price to book that is not positive is `no fair value`.
   - A utility whose dividend growth is not 3 points below its cost of equity gets an empty dividend leg; growth isn't lowered to fit.
   - Financial return on equity uses year-end book equity.
+- **C23. Short share history.** When the diluted share history can't give the three-year growth rate (fewer than 4 consecutive fiscal years, no latest year, or a non-positive starting count), the dilution check fails, with the reason on the row. The fair value stands; the name just can't pass the quality gate.
 
 ## Caching and keys
 
