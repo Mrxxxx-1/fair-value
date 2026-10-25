@@ -84,12 +84,17 @@ def split_adjusted(
     return out, notes
 
 
-def unit_repaired(shares: Mapping[date, Fact], jump: float) -> tuple[dict[date, Fact], list[str]]:
-    """C30: rescale share counts tagged in the wrong unit (thousands or millions of
-    shares: EG, HST, MCD, WRB). The series is split wherever one year differs from the
-    year before by more than `jump`; each break is rounded to the nearest power of 1,000.
-    Every run of years below the largest scale is multiplied up to it, so the small
-    count is rescaled and the year kept. Returns the series and a note per changed year."""
+def unit_repaired(
+    shares: Mapping[date, Fact], jump: float, min_count: float
+) -> tuple[dict[date, Fact], list[str]]:
+    """C30: rescale share counts tagged in the wrong unit (EG, HST, MCD, SHW, NTRS). The
+    series is split wherever one year differs from the year before by more than `jump`;
+    each break is rounded to the nearest power of 1,000. The scale is the latest year,
+    unless its count is under `min_count` (1,000,000 shares): then the latest year at or
+    above it (MCD's 716 goes onto 2020's 750.1 million); with no such year, nothing is
+    rescaled. Every other run is multiplied when small and divided when large; the year
+    is kept. Returns the series and a note
+    per changed year."""
     items = sorted(shares.items())
     if not items:
         return {}, []
@@ -104,14 +109,21 @@ def unit_repaired(shares: Mapping[date, Fact], jump: float) -> tuple[dict[date, 
                     level += round(log10(ratio) / 3)
             last = b.value
         levels.append(level)
-    top = max(levels)
+    full = [i for i, (_, fact) in enumerate(items) if fact.value >= min_count]
+    # No year at 1,000,000 or more: a too-small count can't be told from a too-big one,
+    # so the counts stay as reported (the C28 share flag still shows the jump).
+    if not full:
+        return dict(items), []
+    scale = levels[full[-1]]
     out: dict[date, Fact] = {}
     notes: list[str] = []
     for (end, fact), level in zip(items, levels, strict=True):
-        factor = 1000.0 ** (top - level)
-        if factor != 1.0:
+        steps = scale - level
+        if steps:
+            factor = 1000.0**steps
             out[end] = replace(fact, value=fact.value * factor)
-            notes.append(f"C30: {end} diluted shares x{factor:,.0f} (unit error)")
+            change = f"x{factor:,.0f}" if steps > 0 else f"/{1000.0**-steps:,.0f}"
+            notes.append(f"C30: {end} diluted shares {change} (unit error)")
         else:
             out[end] = fact
     return out, notes

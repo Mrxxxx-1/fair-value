@@ -67,7 +67,7 @@ def test_split_dates_at_the_bounds():
 
 
 class TestUnitRepair:
-    """C30: share counts tagged in thousands or millions are scaled up to the rest."""
+    """C30: share counts in the wrong unit are rescaled onto the latest year of 1M+ shares."""
 
     @staticmethod
     def series(*values):
@@ -78,7 +78,7 @@ class TestUnitRepair:
 
     def test_middle_run_in_thousands(self):
         # WRB-style: 2017-2018 in thousands between correct years
-        out, notes = unit_repaired(self.series(390e6, 391e3, 392e3, 393e6), 10**2.5)
+        out, notes = unit_repaired(self.series(390e6, 391e3, 392e3, 393e6), 10**2.5, 1e6)
         assert [x.value for x in out.values()] == [390e6, 391e6, 392e6, 393e6]
         assert notes == [
             "C30: 2017-12-31 diluted shares x1,000 (unit error)",
@@ -87,32 +87,60 @@ class TestUnitRepair:
 
     def test_latest_years_small(self):
         # MCD-style: the recent counts are the small ones
-        out, _ = unit_repaired(self.series(745e6, 747e6, 746e3, 744e3), 10**2.5)
+        out, _ = unit_repaired(self.series(745e6, 747e6, 746e3, 744e3), 10**2.5, 1e6)
         assert [x.value for x in out.values()] == [745e6, 747e6, 746e6, 744e6]
 
     def test_millions_unit(self):
         # HST/PCAR-style: x1,000,000
-        out, _ = unit_repaired(self.series(705.0, 706.0, 706e6), 10**2.5)
+        out, _ = unit_repaired(self.series(705.0, 706.0, 706e6), 10**2.5, 1e6)
         assert [x.value for x in out.values()] == pytest.approx([705e6, 706e6, 706e6])
 
     def test_real_jumps_are_left_alone(self):
         # a merger or IPO (here x15) is below the 316x break
         shares = self.series(100e6, 1_500e6, 1_510e6)
-        out, notes = unit_repaired(shares, 10**2.5)
+        out, notes = unit_repaired(shares, 10**2.5, 1e6)
         assert (out, notes) == (shares, [])
 
     def test_break_threshold(self):
         # 300x is below the 10^2.5 (316x) break and left alone; 320x rounds to x1,000
-        left, _ = unit_repaired(self.series(300e6, 1e6), 10**2.5)
-        assert [x.value for x in left.values()] == [300e6, 1e6]
-        fixed, _ = unit_repaired(self.series(320e6, 1e6), 10**2.5)
-        assert [x.value for x in fixed.values()] == [320e6, 1e9]
+        left, _ = unit_repaired(self.series(400e3, 120e6), 10**2.5, 1e6)
+        assert [x.value for x in left.values()] == [400e3, 120e6]
+        fixed, _ = unit_repaired(self.series(400e3, 128e6), 10**2.5, 1e6)
+        assert [x.value for x in fixed.values()] == [400e6, 128e6]
+
+    def test_large_earlier_run_is_divided(self):
+        # SHW 2007: a count 1,000x too large is divided onto the latest scale
+        out, notes = unit_repaired(self.series(250.4e9, 251e6, 250.4e6), 10**2.5, 1e6)
+        assert [x.value for x in out.values()] == pytest.approx([250.4e6, 251e6, 250.4e6])
+        assert notes == ["C30: 2016-12-31 diluted shares /1,000 (unit error)"]
+        # NTRS 2008: 1,000,000x too large
+        out, notes = unit_repaired(self.series(192.2e12, 192.5e6, 192.2e6), 10**2.5, 1e6)
+        assert next(iter(out.values())).value == pytest.approx(192.2e6)
+        assert notes == ["C30: 2016-12-31 diluted shares /1,000,000 (unit error)"]
+
+    def test_latest_under_a_million_does_not_set_the_scale(self):
+        # MCD: the latest 716 goes onto 2020's 750.1 million (x1,000,000)
+        out, notes = unit_repaired(self.series(760.0e6, 750.1e6, 716.0), 10**2.5, 1e6)
+        assert [x.value for x in out.values()] == pytest.approx([760e6, 750.1e6, 716e6])
+        assert notes == ["C30: 2018-12-31 diluted shares x1,000,000 (unit error)"]
 
     def test_zero_year_is_compared_across(self):
-        out, _ = unit_repaired(self.series(390e6, 0.0, 391e3), 10**2.5)
+        out, _ = unit_repaired(self.series(390e6, 0.0, 391e3), 10**2.5, 1e6)
         assert [x.value for x in out.values()] == [390e6, 0.0, 391e6]
 
     def test_thousands_and_millions_together(self):
         # one run in millions, one in thousands, both raised to the full count
-        out, _ = unit_repaired(self.series(500.0, 500e3, 500e6), 10**2.5)
+        out, _ = unit_repaired(self.series(500.0, 500e3, 500e6), 10**2.5, 1e6)
         assert [x.value for x in out.values()] == pytest.approx([500e6, 500e6, 500e6])
+
+    def test_exactly_a_million_sets_the_scale(self):
+        # "at or above": a latest count of exactly 1,000,000 sets the scale, so the
+        # earlier 5e9 (1,000x too large) is divided; with ">" it would multiply 1e6 instead
+        out, _ = unit_repaired(self.series(5e9, 1e6), 10**2.5, 1e6)
+        assert [x.value for x in out.values()] == pytest.approx([5e6, 1e6])
+
+    def test_no_year_reaches_a_million(self):
+        # too small and too big can't be told apart: the counts stay as reported
+        shares = self.series(500e3, 500.0)
+        out, notes = unit_repaired(shares, 10**2.5, 1e6)
+        assert (out, notes) == (shares, [])

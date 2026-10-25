@@ -101,6 +101,7 @@ class Parameters(BaseModel):
 
     # C30: a year-to-year share-count ratio beyond 10^2.5 (~316x) is a unit break
     share_unit_jump: float = 10**2.5
+    share_unit_min_count: float = 1e6  # C30: a latest count under 1,000,000 doesn't set the scale
 
     # C28: row flags (informational; they change neither fair value nor gate)
     flag_share_change: float = 0.5  # diluted shares up or down more than 50% in one year

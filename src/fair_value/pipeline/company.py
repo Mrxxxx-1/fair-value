@@ -35,7 +35,12 @@ from fair_value.valuation.bridge import (
     interest_bearing_debt,
     invested_capital,
 )
-from fair_value.valuation.common import NoFairValue, split_adjusted, unit_repaired
+from fair_value.valuation.common import (
+    YEAR_GAP_DAYS,
+    NoFairValue,
+    split_adjusted,
+    unit_repaired,
+)
 from fair_value.valuation.dcf import (
     DcfInputs,
     DcfResult,
@@ -358,7 +363,9 @@ def share_series(
 ) -> tuple[dict[date, Fact], list[str]]:
     """Diluted shares with C30 (wrong-unit years, on the raw counts) and then C24
     (splits after each filing date), and the notes for every adjusted year."""
-    repaired, unit_notes = unit_repaired(f.diluted_shares(), params.share_unit_jump)
+    repaired, unit_notes = unit_repaired(
+        f.diluted_shares(), params.share_unit_jump, params.share_unit_min_count
+    )
     shares, split_notes = split_adjusted(repaired, yf.split_history(raw), m.run_date)
     return shares, unit_notes + split_notes
 
@@ -785,8 +792,9 @@ def data_flags(
         if not ends or d >= ends[0]
     ]
     limit = params.flag_share_change
-    for a, b in pairwise(ends):  # adjacent fiscal years only, both with a count
-        if a in shares and b in shares and shares[a].value > 0:
+    for a, b in pairwise(ends):  # one fiscal year apart, both with a count
+        one_year = YEAR_GAP_DAYS[0] <= (b - a).days <= YEAR_GAP_DAYS[1]
+        if one_year and a in shares and b in shares and shares[a].value > 0:
             change = shares[b].value / shares[a].value - 1
             if abs(change) > limit:
                 flags.append(f"diluted shares {change:+.0%} from {a} to {b}")

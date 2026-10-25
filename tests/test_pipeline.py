@@ -452,6 +452,10 @@ def test_flags_cover_ten_years_and_adjacent_years_only():
     shares = {d: f for d, f in base["shares"].items() if d.year != 2024}
     shares[date(2025, 12, 31)] = Fact(date(2025, 12, 31), 160.0, "Diluted")
     assert pc.data_flags(**_flag_inputs(shares=shares)) == []
+    # fiscal years two years apart (revenue missing for 2024) aren't compared either
+    ends = [d for d in base["fiscal_ends"] if d.year != 2024]
+    gap = base["shares"] | {date(2025, 12, 31): Fact(date(2025, 12, 31), 160.0, "Diluted")}
+    assert pc.data_flags(**_flag_inputs(fiscal_ends=ends, shares=gap)) == []
 
 
 def test_failed_rows_carry_flags_and_notes(world):
@@ -466,3 +470,16 @@ def test_failed_rows_carry_flags_and_notes(world):
     assert (row.reason, row.model, row.price is not None) == ("test failure", "operating", True)
     assert isinstance(row.flags, list)
     assert not any(n.startswith("flags not computed") for n in row.notes)
+
+
+def test_flag_shows_a_jump_that_c30_leaves_alone():
+    """C30: with no year at 1,000,000 shares nothing is rescaled; the C28 flag shows it."""
+    from fair_value.data.edgar import Fact
+    from fair_value.valuation.common import unit_repaired
+
+    a, b = date(2024, 12, 31), date(2025, 12, 31)
+    raw = {a: Fact(a, 500e3, "Diluted"), b: Fact(b, 500.0, "Diluted")}
+    shares, notes = unit_repaired(raw, P.share_unit_jump, P.share_unit_min_count)
+    assert notes == []
+    flags = pc.data_flags(**_flag_inputs(fiscal_ends=[a, b], shares=shares))
+    assert flags == ["diluted shares -100% from 2024-12-31 to 2025-12-31"]
