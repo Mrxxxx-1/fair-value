@@ -41,7 +41,7 @@ def _pick_unit(units: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
     for unit in UNIT_PREFERENCE:
         if unit in units:
             return units[unit]
-    return next(iter(units.values()))
+    return next(iter(units.values()), [])  # a tag can carry an empty units block (CAH)
 
 
 def _annual_records(records: list[dict[str, Any]]) -> dict[date, tuple[str, float]]:

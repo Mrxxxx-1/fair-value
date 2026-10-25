@@ -263,3 +263,18 @@ class TestReviewEdges:
         one = {LAST: Fact(LAST, 1.0, "x")}
         with pytest.raises(NoFairValue, match="diluted shares"):
             normalized_earnings(m, REVENUE, None, one, 0.2, one, one, {LAST: Fact(LAST, 0.0, "x")})
+
+
+class TestZeroRevenue:
+    def test_zero_revenue_outside_the_window_is_ignored(self):
+        # ETN-style: Revenues tagged 0 in old years
+        old = date(2012, 12, 31)
+        ebit = {old: Fact(old, 5.0, "OperatingIncomeLoss")} | ebit_facts([*HISTORY, 12.0])
+        m = normalized_margin(ebit, {old: 0.0} | REVENUE, {}, {}, False, P)
+        assert m.value == pytest.approx(0.12)
+
+    def test_zero_revenue_inside_the_window_is_no_fair_value(self):
+        # VRT-style: a 0 inside the 7 years is a missing year, not a division by zero
+        revenue = dict(REVENUE) | {ENDS[2]: 0.0}
+        with pytest.raises(NoFairValue, match="7 fiscal years needed, 6"):
+            normalized_margin(ebit_facts([*HISTORY, 12.0]), revenue, {}, {}, False, P)

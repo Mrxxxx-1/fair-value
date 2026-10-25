@@ -289,3 +289,9 @@ def test_user_agent_required(monkeypatch):
     monkeypatch.delenv("SEC_USER_AGENT", raising=False)
     with pytest.raises(RuntimeError, match="SEC_USER_AGENT"):
         sec_user_agent()
+
+
+def test_empty_units_block_has_no_values():
+    # CAH tags InterestExpenseNonoperating with an empty units block
+    f = make_facts({"InterestExpense": {}})
+    assert f.concept("interest_expense") == {}

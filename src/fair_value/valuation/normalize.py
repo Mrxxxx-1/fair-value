@@ -106,7 +106,11 @@ def normalized_margin(
     → nothing removed. The 0.5x-1.5x median guard runs after the removal.
     """
     latest_rev_end, _ = latest(revenue, "revenue")
-    margins_all = {d: ebit[d].value / revenue[d] for d in ebit.keys() & revenue.keys()}
+    # A year without positive revenue has no margin: it counts as a missing year, so
+    # inside the 7-year window it's no fair value via the window check (ETN, VRT).
+    margins_all = {
+        d: ebit[d].value / revenue[d] for d in ebit.keys() & revenue.keys() if revenue[d] > 0
+    }
     window = last_n(margins_all, params.median_margin_years, "EBIT margin")
     if window[-1][0] != latest_rev_end:
         raise NoFairValue(f"EBIT: no value for the latest fiscal year {latest_rev_end}")
