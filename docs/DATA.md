@@ -182,7 +182,7 @@ Never compute `missing part = total − known part` from overlapping tags: finan
 
 - `net interest = interest expense − interest income`, signed. `after-tax net interest = net interest × (1 − tax rate)`, not floored at zero.
 - Interest expense is the S6 series. Cost of debt and interest coverage stay on **gross** interest expense.
-- Interest income comes from EDGAR (`InvestmentIncomeInterest`, `InterestIncomeOther`, `InvestmentIncomeInterestAndDividend`), or else yfinance `Interest Income`. If both are missing, it counts as 0 and the row says so. This zero is provisional; the owner hasn't ruled on it yet. Not for financials.
+- Interest income comes from EDGAR (`InvestmentIncomeInterest`, `InterestIncomeOther`, `InvestmentIncomeInterestAndDividend`), or else yfinance `Interest Income`. If both are missing, it counts as 0 and the row says so. Not for financials.
 
 ## Clarifications of SPEC.md
 

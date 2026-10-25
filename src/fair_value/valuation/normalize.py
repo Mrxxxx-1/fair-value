@@ -255,7 +255,7 @@ def normalized_earnings(
     income = interest_income.get(end)
     if income is None:
         income = Fact(end, 0.0, "not reported", "S12")
-        notes.append(f"S12: no interest income reported for {end}; counted as 0 (provisional)")
+        notes.append(f"S12: no interest income reported for {end}; counted as 0")
     for f in (expense, income, shares):
         subs += [s for s in _subs(f) if s not in subs]
     ebit = margin.value * rev
