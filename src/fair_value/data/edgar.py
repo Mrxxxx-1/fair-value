@@ -32,6 +32,7 @@ class Fact:
     source: str  # the XBRL tag, or the formula used to derive the value
     substitution: str | None = None  # DATA.md substitution ID, when one applied
     filed: date | None = None  # filing date of the 10-K the value came from (C24)
+    note: str | None = None  # a recorded choice behind the value (e.g. a C26 tag skip)
 
 
 Series = dict[date, Fact]
@@ -87,6 +88,51 @@ class CompanyFacts:
                 if end not in merged:
                     merged[end] = Fact(end, value, tag, filed=date.fromisoformat(filed))
         return dict(sorted(merged.items()))
+
+    def revenue(self) -> tuple[Series, list[date]]:
+        """Revenue by fiscal year with C26's tag rules, keeping the tag order.
+
+        - A value of zero or less doesn't count; the next tag fills the year.
+        - A positive value below that year's operating income loses to a later, larger
+          tag (GIS tagged a ~$2B partial `Revenues` beside ~$19B total revenue).
+        Each skip is recorded in `Fact.note`. Returns the series and the years whose
+        every tag was non-positive, which stay missing.
+        """
+        per_tag: list[tuple[str, dict[date, tuple[str, float]]]] = []
+        for tag in CONCEPTS["revenue"]:
+            body = self._gaap.get(tag)
+            if body is not None:
+                per_tag.append((tag, _annual_records(_pick_unit(body["units"]))))
+        operating = self.concept("operating_income")
+        out: Series = {}
+        rejected: list[date] = []
+        for end in sorted({d for _, records in per_tag for d in records}):
+            found = [(tag, rec[end]) for tag, rec in per_tag if end in rec]
+            notes: list[str] = []
+            chosen: tuple[str, tuple[str, float]] | None = None
+            for i, (tag, (filed, value)) in enumerate(found):
+                if value <= 0:
+                    notes.append(f"C26: {end} {tag} {value:,.0f} not positive; skipped")
+                    continue
+                oi = operating.get(end)
+                if oi is not None and value < oi.value:
+                    larger = next((x for x in found[i + 1 :] if x[1][1] > value), None)
+                    if larger is not None:
+                        notes.append(
+                            f"C26: {end} {tag} {value:,.0f} below operating income "
+                            f"{oi.value:,.0f}; {larger[0]} used"
+                        )
+                        chosen = larger
+                        break
+                chosen = (tag, (filed, value))
+                break
+            if chosen is None:
+                rejected.append(end)
+                continue
+            tag, (filed, value) = chosen
+            note = "; ".join(notes) or None
+            out[end] = Fact(end, value, tag, filed=date.fromisoformat(filed), note=note)
+        return out, rejected
 
     def interest_expense(self, fallback: dict[date, float] | None = None) -> Series:
         """EDGAR interest expense; else `fallback` (yfinance, keyed by EDGAR fiscal-year

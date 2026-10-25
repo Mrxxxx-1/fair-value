@@ -103,7 +103,7 @@ FFO per share = FFO / diluted shares
 - This never drops a company or produces `no fair value`.
 - It also applies to companies that have pension plans but tag no consolidated liability (KO). The row records that S4 was applied. yfinance's "current" pension rows aren't used as a fallback: MSFT shows $14.9B there, which looks like accrued compensation, not a pension.
 
-S5–S9 below were decided after the data spike of 2026-10-22 (proposals D1–D6). S10–S12 and the clarifications C1–C6 were decided on 2026-10-22, after the valuation layer was built; C7, C8 and the S10 lease strip on 2026-10-23, C9–C16 later that day, C17–C22 on 2026-10-24, C23 later that day, and C24–C25 on 2026-10-24.
+S5–S9 below were decided after the data spike of 2026-10-22 (proposals D1–D6). S10–S12 and the clarifications C1–C6 were decided on 2026-10-22, after the valuation layer was built; C7, C8 and the S10 lease strip on 2026-10-23, C9–C16 later that day, C17–C22 on 2026-10-24, C23 later that day, C24–C25 on 2026-10-24, and C26–C29 after the first live run.
 
 ### S5. EBIT when operating income isn't tagged
 
@@ -236,6 +236,14 @@ Owner rulings where SPEC.md is ambiguous. Code cites them by ID.
 - **C23. Short share history.** When the diluted share history can't give the three-year growth rate (fewer than 4 consecutive fiscal years, no latest year, or a non-positive starting count), the dilution check fails, with the reason on the row. The fair value stands; the name just can't pass the quality gate.
 - **C24. Share splits.** Every EDGAR value records the filing date of the 10-K it came from. yfinance prices are split-adjusted, but a share count last filed before a split is not, so each diluted share count is multiplied by the split ratios (yfinance split history) dated after its filing date and up to the run date. A reverse split divides. The adjusted counts feed everything that uses shares: market equity, per-share values, share growth, FFO and FCF per share. Each adjusted year is noted on the row. Per-share EDGAR series (EPS, dividends per share) are not rescaled.
 - **C25. ^TNX date.** The 10-year Treasury yield is the last ^TNX close before the run date, the same rule as stock prices. A row on the run date can be a live intraday quote.
+- **C26. Revenue tags.** The tag order stays. In one year, a revenue value of zero or less doesn't count, and the next tag fills that year (ETN, VRT). A positive value below that year's operating income loses to a later, larger tag (GIS tagged a ~$2B partial `Revenues` beside ~$19B total). Each skip is recorded on the row. If every tag is non-positive, the year stays missing.
+- **C27. EV/Sales peers.** The margin band still doesn't widen again (C11), and the EV/Sales leg needs two peers inside it. With one peer the leg has no value, so a company with normalized EBIT ≤ 0 and an empty DCF leg (C3) has no fair value (Boeing, whose band held only Axon). The detail names the peers that entered the median.
+- **C28. Data flags.** Every row carries flags, which change neither the fair value nor the gate:
+  - EBIT above the revenue it is divided by;
+  - a revenue year still zero or negative after C26;
+  - diluted shares up or down more than 50% in one year, after the split adjustment (C24), over the last 10 fiscal years;
+  - fair value above 3× the price, or below one-third of it.
+- **C29. Run of 2026-10-24.** The owner checked the thirteen undervalued names against their 10-K inputs, and they stand. Weyerhaeuser's $40.15 uses the five-year FFO average, because its latest FFO per share ($1.15) is outside the 20% band.
 
 ## Caching and keys
 

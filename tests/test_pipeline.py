@@ -286,11 +286,13 @@ def test_c3_skips_the_wacc_inputs(world):
     )
     broken = replace(p, common=_no_beta(p.common), operating=loss)
     c = p.common.constituent
-    peer = PeerMetrics(
-        "X", 1, c.sub_industry, p.common.industry_code, c.sector, None, None, 3.0, -0.02
-    )
+    ind = p.common.industry_code
+    band_peers = [  # C27: two peers inside the band
+        PeerMetrics("X", 1, c.sub_industry, ind, c.sector, None, None, 3.0, -0.02),
+        PeerMetrics("Y", 2, c.sub_industry, ind, c.sector, None, None, 5.0, -0.04),
+    ]
     f, raw = data["MSFT"]
-    r = pc.value(broken, f, raw, m, [peer], [], P)
+    r = pc.value(broken, f, raw, m, band_peers, [], P)
     assert (r.status, r.dcf) == ("disputed", None)
     assert r.fair_value == r.multiples
     assert "C3: normalized EBIT not positive; DCF leg empty" in r.notes
@@ -364,3 +366,31 @@ def test_errors_become_rows_and_missing_splits_are_fetched(tmp_path, monkeypatch
     assert (rows["KO"].model, rows["KO"].price is not None) == ("operating", True)
     assert (nvda / "splits.csv").exists()
     assert any(n.startswith("C24") for n in rows["NVDA"].notes)
+
+
+def test_flags(world):
+    """C28 flags: informational; the fair value and gate are unchanged."""
+    from dataclasses import replace
+
+    prepared = world[2]
+    p = prepared["MSFT"]
+    op = p.operating
+    assert op is not None
+    t = p.common.latest_end
+    prior = p.common.fiscal_ends[-2]
+    shares = dict(p.common.shares) | {
+        t: replace(p.common.shares[t], value=p.common.shares[prior].value * 1.6)
+    }
+    margins = dict(op.margin.margins) | {prior: 1.2}
+    odd = replace(
+        p,
+        common=replace(p.common, shares=shares, revenue_rejected=(t,)),
+        operating=replace(op, margin=replace(op.margin, margins=margins)),
+    )
+    row = pc.Row("MSFT", "Microsoft", "IT", "operating", 100.0, fair_value=350.0)
+    flags = pc._flags(row, odd, P)
+    assert f"EBIT above revenue in {prior} (margin 120%)" in flags
+    assert f"revenue zero or negative in every tag for {t}" in flags
+    assert f"diluted shares +60% from {prior} to {t}" in flags
+    assert "fair value 3.50x the price" in flags
+    assert pc._flags(pc.Row("X", "X", "IT", "operating", 100.0, fair_value=300.0), p, P) == []

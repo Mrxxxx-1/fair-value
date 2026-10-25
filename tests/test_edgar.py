@@ -295,3 +295,50 @@ def test_empty_units_block_has_no_values():
     # CAH tags InterestExpenseNonoperating with an empty units block
     f = make_facts({"InterestExpense": {}})
     assert f.concept("interest_expense") == {}
+
+
+class TestRevenueRules:
+    """C26: the tag order stays; non-positive values and values below operating income
+    (when a later tag is larger) are skipped, with the skip recorded."""
+
+    Y = "2024-12-31"
+    D = date(2024, 12, 31)
+
+    def facts(self, **tags):
+        return make_facts(
+            {tag: {"USD": [rec(self.Y, v, "2025-02-01", "2024-01-01")]} for tag, v in tags.items()}
+        )
+
+    def test_partial_tag_below_operating_income_loses_to_a_larger_one(self):
+        # GIS: Revenues 2.0 (a part) beside 19.5 total, operating income 3.3
+        f = self.facts(
+            Revenues=2.0,
+            RevenueFromContractWithCustomerExcludingAssessedTax=19.5,
+            OperatingIncomeLoss=3.3,
+        )
+        rev, rejected = f.revenue()
+        assert (rev[self.D].value, rev[self.D].source) == (
+            19.5,
+            "RevenueFromContractWithCustomerExcludingAssessedTax",
+        )
+        note = rev[self.D].note
+        assert note is not None and "below operating income" in note
+        assert rejected == []
+
+    def test_below_operating_income_without_a_larger_tag_is_kept(self):
+        f = self.facts(Revenues=2.0, OperatingIncomeLoss=3.3)
+        rev, _ = f.revenue()
+        assert (rev[self.D].value, rev[self.D].note) == (2.0, None)
+
+    def test_non_positive_tag_is_skipped_for_the_next(self):
+        # ETN/VRT: Revenues tagged 0
+        f = self.facts(Revenues=0.0, RevenueFromContractWithCustomerExcludingAssessedTax=24.9)
+        rev, _ = f.revenue()
+        assert rev[self.D].value == 24.9
+        assert rev[self.D].note == "C26: 2024-12-31 Revenues 0 not positive; skipped"
+
+    def test_every_tag_non_positive_stays_missing(self):
+        f = self.facts(Revenues=0.0, RevenueFromContractWithCustomerExcludingAssessedTax=-1.0)
+        rev, rejected = f.revenue()
+        assert self.D not in rev
+        assert rejected == [self.D]

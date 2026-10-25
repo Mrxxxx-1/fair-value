@@ -173,3 +173,17 @@ class TestEvSales:
         m = run(universe, ebit=-2.0, margin=-0.02)
         assert m.value is None
         assert m.notes
+
+
+def test_ev_sales_needs_two_peers_in_the_band():
+    # C27 (BA): one peer in the band → the leg has no value; the peer is still named
+    universe = [peer("AXON", ev_sales=10.8, margin=-0.022)] + [
+        peer(t, ev_sales=3.0, margin=0.20) for t in "ABCD"
+    ]
+    m = run(universe, ebit=-2.0, margin=-0.02)
+    assert m.value is None
+    assert m.peers_used["EV/Sales"] == ("AXON",)
+    assert any(n.startswith("C27") for n in m.notes)
+    two = run([*universe, peer("E", ev_sales=2.0, margin=-0.01)], ebit=-2.0, margin=-0.02)
+    # median of 10.8 and 2.0 = 6.4 x revenue 100 = 640 → (640 - 20) / 10 = 62
+    assert two.value == pytest.approx(62.0)

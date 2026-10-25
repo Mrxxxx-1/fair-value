@@ -57,13 +57,14 @@
   <div class="stat"><b>{{ counts.no_fair_value }}</b>no fair value</div>
   <div class="stat"><b>{{ counts.undervalued }}</b>undervalued</div>
   <div class="stat"><b>{{ counts.high_conviction }}</b>high conviction</div>
+  <div class="stat"><b>{{ counts.flagged }}</b>with data flags</div>
 </div>
 
 {% macro header() %}
 <tr>
   <th class="l">Ticker</th><th class="l">Sector</th><th class="l">Model</th><th>Price</th>
   <th>DCF / DDM</th><th>Multiples</th><th>Graham</th><th>Fair value</th><th>Discount</th>
-  <th class="l">Status</th><th class="l">Quality gate</th><th class="l">Undervalued</th>
+  <th class="l">Status</th><th class="l">Quality gate</th><th class="l">Undervalued</th><th class="l">Flags</th>
 </tr>
 {% endmacro %}
 {% macro line(r) %}
@@ -83,6 +84,7 @@
     {% else %}<span class="bad">fail</span>: {{ r.gate_failed | join("; ") }}{% endif %}
   </td>
   <td class="l">{% if r.undervalued %}<b class="ok">Yes</b>{% if r.high_conviction %} · high conviction{% endif %}{% endif %}</td>
+  <td class="l warn" title="{{ r.flags | join('; ') }}">{% if r.flags %}⚑ {{ r.flags | length }}{% endif %}</td>
 </tr>
 {% endmacro %}
 
@@ -102,6 +104,8 @@
   <summary><b>{{ r.ticker }}</b> {{ r.name }} · {{ model_label(r) or "excluded" }} · {{ r.status }}{% if r.fair_value is not none %} · fair value {{ r.fair_value | money }}{% endif %}</summary>
   <div>
     {% if r.reason %}<p class="reason">No fair value: {{ r.reason }}</p>{% endif %}
+    {% if r.flags %}<p class="warn">Data flags (C28; they don't change the fair value or the gate):</p>
+    <ul class="warn">{% for fl in r.flags %}<li>{{ fl }}</li>{% endfor %}</ul>{% endif %}
     {% if r.substitutions %}<p>Substitutions: {% for s in r.substitutions %}<span class="chip">{{ s }}</span>{% endfor %}</p>{% endif %}
     {% set d = r.detail %}
     {% if d.combined %}<p>Combination: {% for leg, w in d.combined.weights.items() %}{{ leg }} {{ w | pct(0) }}{% if not loop.last %} + {% endif %}{% endfor %}{% if d.combined.gap is not none %} · legs {{ d.combined.gap | pct }} apart{% endif %}</p>{% endif %}
@@ -142,7 +146,7 @@
 <footer>
   Not investment advice. This report is the output of a fixed, mechanical screen (docs/SPEC.md) run on public data
   from SEC EDGAR and Yahoo Finance; it can be wrong where the data is wrong or incomplete. Substitution codes (S1–S12)
-  and clarifications (C1–C23) are defined in docs/DATA.md.
+  and clarifications (C1–C29) are defined in docs/DATA.md.
 </footer>
 </main>
 </body>

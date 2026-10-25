@@ -60,6 +60,7 @@ def render(result: RunResult) -> str:
         "no_fair_value": sum(r.status == "no fair value" for r in rows),
         "undervalued": len(undervalued),
         "high_conviction": sum(r.high_conviction for r in rows),
+        "flagged": sum(bool(r.flags) for r in rows),
     }
     return (
         _environment()

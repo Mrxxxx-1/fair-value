@@ -177,6 +177,12 @@ def multiples(
         m, tickers = _median_of(close, "ev_sales")
         if m is None:
             notes.append(f"EV/Sales: no peer within {band:.0%} of EBIT margin {ebit_margin:.1%}")
+        elif len(tickers) < params.ev_sales_min_peers:  # C27: a one-peer median isn't a leg
+            used["EV/Sales"] = tickers
+            notes.append(
+                f"C27: EV/Sales needs {params.ev_sales_min_peers} peers in the band; "
+                f"only {', '.join(tickers)}"
+            )
         else:
             used["EV/Sales"], medians["EV/Sales"] = tickers, m
             bridges["EV/Sales"] = equity_bridge(m * revenue, claims)

@@ -13,6 +13,7 @@ A missing required input anywhere becomes `no fair value` with the reason record
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from itertools import pairwise
 from typing import Any
 
 from fair_value.config import Parameters
@@ -126,6 +127,8 @@ class Common:
     book_equity: dict[date, float]
     beta_error: str | None = None
     split_notes: tuple[str, ...] = ()  # C24 adjustments to `shares`
+    revenue_notes: tuple[str, ...] = ()  # C26 tag skips, recent years
+    revenue_rejected: tuple[date, ...] = ()  # C26: years with no positive revenue tag
 
     def ke(self) -> float:
         """Cost of equity, for the models that need it (not REITs, not peer metrics)."""
@@ -166,7 +169,8 @@ def _common(
     m: MarketInputs,
     params: Parameters,
 ) -> Common:
-    revenue = _values(f.concept("revenue"))
+    revenue_facts, revenue_rejected = f.revenue()  # C26 tag rules
+    revenue = _values(revenue_facts)
     if not revenue:
         raise NoFairValue("revenue: no annual values")
     ends = sorted(revenue)
@@ -202,6 +206,10 @@ def _common(
         fiscal_ends=ends,
         latest_end=latest_end,
         revenue=revenue,
+        revenue_notes=tuple(
+            x.note for d, x in revenue_facts.items() if x.note and d >= ends[-min(len(ends), 10)]
+        ),
+        revenue_rejected=tuple(revenue_rejected),
         shares=shares,
         beta=b,
         cost_of_equity=None if b is None else market.cost_of_equity(m.treasury, b.adjusted, params),
@@ -325,6 +333,7 @@ class Row:
     substitutions: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     reason: str | None = None  # why there's no fair value
+    flags: list[str] = field(default_factory=list)  # C28: informational, never a test
     detail: dict[str, Any] = field(default_factory=dict)  # intermediate results
 
 
@@ -698,8 +707,38 @@ def value(
         return value_financial(p, f, params)
 
     row = guarded(c, run, model, cm.price)
-    _record(row, notes=list(cm.split_notes))
+    _record(row, notes=list(cm.split_notes) + list(cm.revenue_notes))
+    row.flags = _flags(row, p, params)
     return row
+
+
+def _flags(row: Row, p: Prepared, params: Parameters) -> list[str]:
+    """C28 flags: a data check on every row. They change neither the fair value nor the
+    gate; they point at values to look at."""
+    cm, op = p.common, p.operating
+    ends = cm.fiscal_ends[-params.flag_share_years :]
+    flags: list[str] = []
+    if op is not None:
+        flags += [
+            f"EBIT above revenue in {d} (margin {margin:.0%})"
+            for d, margin in op.margin.margins.items()
+            if margin > 1
+        ]
+    flags += [
+        f"revenue zero or negative in every tag for {d}"
+        for d in cm.revenue_rejected
+        if d >= ends[0]
+    ]
+    limit = params.flag_share_change
+    shares = [(d, cm.shares[d].value) for d in ends if d in cm.shares]
+    for (a, before), (b, after) in pairwise(shares):
+        if before > 0 and abs(after / before - 1) > limit:
+            flags.append(f"diluted shares {after / before - 1:+.0%} from {a} to {b}")
+    if row.fair_value is not None and row.price:
+        ratio = row.fair_value / row.price
+        if ratio > params.flag_fv_high or ratio < params.flag_fv_low:
+            flags.append(f"fair value {ratio:.2f}x the price")
+    return flags
 
 
 __all__ = [

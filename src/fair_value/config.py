@@ -25,6 +25,7 @@ class Parameters(BaseModel):
     screen_discount: float = 0.25  # "Screen threshold: price at most 75% of fair value"
     peer_set_min: int = 5  # "Peer-set minimum: 5 names"
     ev_sales_margin_band: float = 0.05  # "EBIT margins within 5 percentage points"
+    ev_sales_min_peers: int = 2  # C27: the EV/Sales leg needs two peers inside the band
     beta_months: int = 60  # "Beta: 5-year monthly"
     beta_raw_weight: float = 0.67  # "shrunk one-third toward 1": 0.67 x raw + 0.33
     beta_prior: float = 1.0  # the "1" that beta is shrunk toward
@@ -97,6 +98,12 @@ class Parameters(BaseModel):
     # SPEC.md, "REITs"
     reit_ffo_years: int = 5  # "the 5-year average"
     reit_ffo_band: float = 0.20  # "latest ... within 20% of the 5-year average"
+
+    # C28: row flags (informational; they change neither fair value nor gate)
+    flag_share_change: float = 0.5  # diluted shares up or down more than 50% in one year
+    flag_share_years: int = 10  # years checked: the longest window a rule uses (Graham)
+    flag_fv_high: float = 3.0  # fair value above 3x the price
+    flag_fv_low: float = 1 / 3  # fair value below one-third of the price
 
     # ---- DATA.md substitutions ----
     revenue_cagr_years: int = 5  # S1: 5-year historical revenue CAGR fallback
