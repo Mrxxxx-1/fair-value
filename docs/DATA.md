@@ -103,7 +103,7 @@ FFO per share = FFO / diluted shares
 - This never drops a company or produces `no fair value`.
 - It also applies to companies that have pension plans but tag no consolidated liability (KO). The row records that S4 was applied. yfinance's "current" pension rows aren't used as a fallback: MSFT shows $14.9B there, which looks like accrued compensation, not a pension.
 
-S5–S9 below were decided after the data spike of 2026-10-22 (proposals D1–D6). S10–S12 and the clarifications C1–C6 were decided on 2026-10-22, after the valuation layer was built; C7, C8 and the S10 lease strip on 2026-10-23, C9–C16 later that day, C17–C22 on 2026-10-24, C23 later that day, C24–C25 on 2026-10-24, and C26–C29 after the first live run.
+S5–S9 below were decided after the data spike of 2026-10-22 (proposals D1–D6). S10–S12 and the clarifications C1–C6 were decided on 2026-10-22, after the valuation layer was built; C7, C8 and the S10 lease strip on 2026-10-23, C9–C16 later that day, C17–C22 on 2026-10-24, C23 later that day, C24–C25 on 2026-10-24, and C26–C30 after the first live run.
 
 ### S5. EBIT when operating income isn't tagged
 
@@ -244,6 +244,7 @@ Owner rulings where SPEC.md is ambiguous. Code cites them by ID.
   - diluted shares up or down more than 50% in one year, after the split adjustment (C24), over the last 10 fiscal years;
   - fair value above 3× the price, or below one-third of it.
 - **C29. Run of 2026-10-24.** The owner checked the thirteen undervalued names against their 10-K inputs, and they stand. Weyerhaeuser's $40.15 uses the five-year FFO average, because its latest FFO per share ($1.15) is outside the 20% band.
+- **C30. Share counts in the wrong unit.** Some 10-Ks tag diluted shares in thousands or millions (EG, BRO, COP, DLR, GRMN, HST, PCAR, WRB, MCD). On the raw EDGAR counts, before C24, the series breaks wherever one year differs from the year before by more than 10^2.5 (about 316×); each break is rounded to the nearest power of 1,000. Every run of years below the largest scale is multiplied up to it: the small count is rescaled and the year kept, with a note per year. Real corporate events (IPOs, mergers) stay well below the break.
 
 ## Caching and keys
 

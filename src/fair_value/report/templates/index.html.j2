@@ -126,7 +126,8 @@
     {% if d.multiples %}
     {% set mu = d.multiples %}
     <p>Multiples ({{ mu.method }}), peers at {{ mu.peer_set.level }} level: {{ mu.peer_set.peers | map(attribute="ticker") | join(", ") or "none" }}.
-    {% for k, v in mu.medians.items() %}Median {{ k }} {{ "%.1f" | format(v) }}{% if k in mu.per_share %} → {{ mu.per_share[k] | money }}{% endif %}. {% endfor %}</p>
+    {% for k, v in mu.medians.items() %}Median {{ k }} {{ "%.1f" | format(v) }} of {{ mu.peers_used[k] | join(", ") }}{% if k in mu.per_share %} → {{ mu.per_share[k] | money }}{% endif %}. {% endfor %}
+    {% for k, used in mu.peers_used.items() if k not in mu.medians %}{{ k }}: no value; peers in the band {{ used | join(", ") }}. {% endfor %}</p>
     {% endif %}
     {% if d.graham %}<p>Graham: {% if d.graham.eligible %}{{ d.graham.value | money }}{% else %}not eligible ({{ d.graham.reasons | join("; ") }}){% endif %}</p>{% endif %}
     {% if d.ddm %}<p>DDM: {% if d.ddm.value is not none %}{{ d.ddm.next_dividend | money }} / ({{ d.ddm.cost_of_equity | pct(2) }} − {{ d.ddm.growth | pct(2) }}) = {{ d.ddm.value | money }}{% else %}empty ({{ d.ddm.reason }}){% endif %}</p>{% endif %}
@@ -146,7 +147,7 @@
 <footer>
   Not investment advice. This report is the output of a fixed, mechanical screen (docs/SPEC.md) run on public data
   from SEC EDGAR and Yahoo Finance; it can be wrong where the data is wrong or incomplete. Substitution codes (S1–S12)
-  and clarifications (C1–C29) are defined in docs/DATA.md.
+  and clarifications (C1–C30) are defined in docs/DATA.md.
 </footer>
 </main>
 </body>

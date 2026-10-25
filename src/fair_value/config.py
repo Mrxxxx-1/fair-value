@@ -99,6 +99,9 @@ class Parameters(BaseModel):
     reit_ffo_years: int = 5  # "the 5-year average"
     reit_ffo_band: float = 0.20  # "latest ... within 20% of the 5-year average"
 
+    # C30: a year-to-year share-count ratio beyond 10^2.5 (~316x) is a unit break
+    share_unit_jump: float = 10**2.5
+
     # C28: row flags (informational; they change neither fair value nor gate)
     flag_share_change: float = 0.5  # diluted shares up or down more than 50% in one year
     flag_share_years: int = 10  # years checked: the longest window a rule uses (Graham)

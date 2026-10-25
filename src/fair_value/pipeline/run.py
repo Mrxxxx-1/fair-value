@@ -117,10 +117,12 @@ def run(
             try:
                 ready = pc.prepare(c, facts, raw, market, params)
             except NoFairValue as missing:
-                rows[c.ticker] = pc.failed_row(c, model, raw, market, str(missing))
+                rows[c.ticker] = pc.failed_row(c, model, facts, raw, market, str(missing), params)
                 continue
             except Exception as error:  # malformed provider data for this name
-                rows[c.ticker] = pc.failed_row(c, model, raw, market, f"data error: {error!r}")
+                rows[c.ticker] = pc.failed_row(
+                    c, model, facts, raw, market, f"data error: {error!r}", params
+                )
                 continue
             if ready is not None:
                 prepared[c.ticker] = ready
@@ -137,7 +139,21 @@ def run(
             c, model = prep.common.constituent, prep.common.model
             reason = f"data error: {error!r}"
             row = pc.no_fair_value_row(c, model, prep.common.price, reason)
-            row.notes.extend(prep.common.split_notes)
+            row.notes.extend(prep.common.split_notes + prep.common.revenue_notes)
+            try:
+                row.flags = pc.data_flags(
+                    prep.common.fiscal_ends,
+                    prep.common.revenue,
+                    prep.common.revenue_rejected,
+                    None,
+                    None,
+                    prep.common.shares,
+                    None,
+                    row.price,
+                    params,
+                )
+            except Exception as flag_error:
+                row.notes.append(f"flags not computed: {flag_error!r}")
             rows[ticker] = row
     for ticker, notes in flags.items():
         rows[ticker].notes.extend(f"CIK review: {n}" for n in notes)

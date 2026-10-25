@@ -342,3 +342,24 @@ class TestRevenueRules:
         rev, rejected = f.revenue()
         assert self.D not in rev
         assert rejected == [self.D]
+
+    def test_first_tag_wins_when_it_is_positive_and_at_least_operating_income(self):
+        f = self.facts(
+            Revenues=3.3,
+            RevenueFromContractWithCustomerExcludingAssessedTax=19.5,
+            OperatingIncomeLoss=3.3,
+        )
+        rev, _ = f.revenue()
+        assert (rev[self.D].value, rev[self.D].note) == (3.3, None)  # equal to OI is kept
+
+    def test_zero_then_partial_then_total(self):
+        f = self.facts(
+            Revenues=0.0,
+            RevenueFromContractWithCustomerExcludingAssessedTax=2.0,
+            RevenueFromContractWithCustomerIncludingAssessedTax=19.5,
+            OperatingIncomeLoss=3.3,
+        )
+        rev, _ = f.revenue()
+        assert rev[self.D].value == 19.5
+        note = rev[self.D].note or ""
+        assert "not positive" in note and "below operating income" in note

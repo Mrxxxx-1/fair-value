@@ -8,7 +8,7 @@ import pytest
 
 from fair_value.data import yf
 from fair_value.data.edgar import Fact
-from fair_value.valuation.common import split_adjusted
+from fair_value.valuation.common import split_adjusted, unit_repaired
 
 RUN = date(2026, 10, 22)
 
@@ -64,3 +64,55 @@ def test_split_dates_at_the_bounds():
     # a split on the filing date is already in the filing; one on the run date counts
     out, _ = split_adjusted(shares, {filed: 10.0, RUN: 2.0}, RUN)
     assert out[date(2024, 1, 31)].value == 200.0
+
+
+class TestUnitRepair:
+    """C30: share counts tagged in thousands or millions are scaled up to the rest."""
+
+    @staticmethod
+    def series(*values):
+        return {
+            date(2016 + i, 12, 31): Fact(date(2016 + i, 12, 31), v, "Diluted")
+            for i, v in enumerate(values)
+        }
+
+    def test_middle_run_in_thousands(self):
+        # WRB-style: 2017-2018 in thousands between correct years
+        out, notes = unit_repaired(self.series(390e6, 391e3, 392e3, 393e6), 10**2.5)
+        assert [x.value for x in out.values()] == [390e6, 391e6, 392e6, 393e6]
+        assert notes == [
+            "C30: 2017-12-31 diluted shares x1,000 (unit error)",
+            "C30: 2018-12-31 diluted shares x1,000 (unit error)",
+        ]
+
+    def test_latest_years_small(self):
+        # MCD-style: the recent counts are the small ones
+        out, _ = unit_repaired(self.series(745e6, 747e6, 746e3, 744e3), 10**2.5)
+        assert [x.value for x in out.values()] == [745e6, 747e6, 746e6, 744e6]
+
+    def test_millions_unit(self):
+        # HST/PCAR-style: x1,000,000
+        out, _ = unit_repaired(self.series(705.0, 706.0, 706e6), 10**2.5)
+        assert [x.value for x in out.values()] == pytest.approx([705e6, 706e6, 706e6])
+
+    def test_real_jumps_are_left_alone(self):
+        # a merger or IPO (here x15) is below the 316x break
+        shares = self.series(100e6, 1_500e6, 1_510e6)
+        out, notes = unit_repaired(shares, 10**2.5)
+        assert (out, notes) == (shares, [])
+
+    def test_break_threshold(self):
+        # 300x is below the 10^2.5 (316x) break and left alone; 320x rounds to x1,000
+        left, _ = unit_repaired(self.series(300e6, 1e6), 10**2.5)
+        assert [x.value for x in left.values()] == [300e6, 1e6]
+        fixed, _ = unit_repaired(self.series(320e6, 1e6), 10**2.5)
+        assert [x.value for x in fixed.values()] == [320e6, 1e9]
+
+    def test_zero_year_is_compared_across(self):
+        out, _ = unit_repaired(self.series(390e6, 0.0, 391e3), 10**2.5)
+        assert [x.value for x in out.values()] == [390e6, 0.0, 391e6]
+
+    def test_thousands_and_millions_together(self):
+        # one run in millions, one in thousands, both raised to the full count
+        out, _ = unit_repaired(self.series(500.0, 500e3, 500e6), 10**2.5)
+        assert [x.value for x in out.values()] == pytest.approx([500e6, 500e6, 500e6])

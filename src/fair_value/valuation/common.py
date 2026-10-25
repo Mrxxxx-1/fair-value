@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from datetime import date
 from itertools import pairwise
-from math import isclose
+from math import isclose, log10
 from statistics import median
 
 from fair_value.data.edgar import Fact
@@ -79,6 +79,39 @@ def split_adjusted(
         if factor != 1.0:
             out[end] = replace(fact, value=fact.value * factor)
             notes.append(f"C24: {end} diluted shares x{factor:g} for splits after {fact.filed}")
+        else:
+            out[end] = fact
+    return out, notes
+
+
+def unit_repaired(shares: Mapping[date, Fact], jump: float) -> tuple[dict[date, Fact], list[str]]:
+    """C30: rescale share counts tagged in the wrong unit (thousands or millions of
+    shares: EG, HST, MCD, WRB). The series is split wherever one year differs from the
+    year before by more than `jump`; each break is rounded to the nearest power of 1,000.
+    Every run of years below the largest scale is multiplied up to it, so the small
+    count is rescaled and the year kept. Returns the series and a note per changed year."""
+    items = sorted(shares.items())
+    if not items:
+        return {}, []
+    levels = [0]  # power of 1,000 relative to the first year
+    last = items[0][1].value if items[0][1].value > 0 else None  # last positive count
+    for _, b in items[1:]:
+        level = levels[-1]
+        if b.value > 0:  # a zero or negative year is compared across, not with
+            if last is not None:
+                ratio = b.value / last
+                if ratio > jump or ratio < 1 / jump:
+                    level += round(log10(ratio) / 3)
+            last = b.value
+        levels.append(level)
+    top = max(levels)
+    out: dict[date, Fact] = {}
+    notes: list[str] = []
+    for (end, fact), level in zip(items, levels, strict=True):
+        factor = 1000.0 ** (top - level)
+        if factor != 1.0:
+            out[end] = replace(fact, value=fact.value * factor)
+            notes.append(f"C30: {end} diluted shares x{factor:,.0f} (unit error)")
         else:
             out[end] = fact
     return out, notes

@@ -35,7 +35,7 @@ from fair_value.valuation.bridge import (
     interest_bearing_debt,
     invested_capital,
 )
-from fair_value.valuation.common import NoFairValue, split_adjusted
+from fair_value.valuation.common import NoFairValue, split_adjusted, unit_repaired
 from fair_value.valuation.dcf import (
     DcfInputs,
     DcfResult,
@@ -126,7 +126,7 @@ class Common:
     cash: dict[date, Cash]
     book_equity: dict[date, float]
     beta_error: str | None = None
-    split_notes: tuple[str, ...] = ()  # C24 adjustments to `shares`
+    split_notes: tuple[str, ...] = ()  # C30 and C24 adjustments to `shares`
     revenue_notes: tuple[str, ...] = ()  # C26 tag skips, recent years
     revenue_rejected: tuple[date, ...] = ()  # C26: years with no positive revenue tag
 
@@ -191,7 +191,7 @@ def _common(
         DebtParts.from_facts(f), yf.total_debt(raw, ends), yf.capital_lease_obligations(raw, ends)
     )
     # C24: share counts filed before a split, scaled to match split-adjusted prices
-    shares, split_notes = split_adjusted(f.diluted_shares(), yf.split_history(raw), m.run_date)
+    shares, split_notes = share_series(f, raw, m, params)  # C30, then C24
     cash = cash_balance(
         _values(f.concept("cash")),
         _values(f.concept("cash_and_short_term_investments")),
@@ -206,9 +206,7 @@ def _common(
         fiscal_ends=ends,
         latest_end=latest_end,
         revenue=revenue,
-        revenue_notes=tuple(
-            x.note for d, x in revenue_facts.items() if x.note and d >= ends[-min(len(ends), 10)]
-        ),
+        revenue_notes=tuple(x.note for x in revenue_facts.values() if x.note),  # every skip
         revenue_rejected=tuple(revenue_rejected),
         shares=shares,
         beta=b,
@@ -355,14 +353,44 @@ def no_fair_value_row(c: Constituent, model: Model | None, price: float | None, 
     return Row(c.ticker, c.name, c.sector, model, price, reason=reason)
 
 
-def failed_row(c: Constituent, model: Model, raw: yf.YfRaw, m: MarketInputs, reason: str) -> Row:
-    """A no-fair-value row for a pass-1 failure that keeps the model and, when the daily
-    closes allow, the price."""
+def share_series(
+    f: CompanyFacts, raw: yf.YfRaw, m: MarketInputs, params: Parameters
+) -> tuple[dict[date, Fact], list[str]]:
+    """Diluted shares with C30 (wrong-unit years, on the raw counts) and then C24
+    (splits after each filing date), and the notes for every adjusted year."""
+    repaired, unit_notes = unit_repaired(f.diluted_shares(), params.share_unit_jump)
+    shares, split_notes = split_adjusted(repaired, yf.split_history(raw), m.run_date)
+    return shares, unit_notes + split_notes
+
+
+def failed_row(
+    c: Constituent,
+    model: Model,
+    f: CompanyFacts,
+    raw: yf.YfRaw,
+    m: MarketInputs,
+    reason: str,
+    params: Parameters,
+) -> Row:
+    """A no-fair-value row for a pass-1 failure. It keeps the model and, when the daily
+    closes allow, the price, plus the C26/C30/C24 notes and the C28 flags that the data
+    supports (every row carries flags)."""
     try:
         price: float | None = yf.last_close(raw, m.run_date)
     except (KeyError, ValueError):
         price = None
-    return no_fair_value_row(c, model, price, reason)
+    row = no_fair_value_row(c, model, price, reason)
+    try:
+        revenue_facts, rejected = f.revenue()
+        shares, share_notes = share_series(f, raw, m, params)
+        revenue = _values(revenue_facts)
+        _record(row, notes=[x.note for x in revenue_facts.values()] + share_notes)
+        row.flags = data_flags(
+            sorted(revenue), revenue, rejected, f.ebit(), None, shares, None, price, params
+        )
+    except Exception as error:  # the data behind the flags is itself malformed
+        row.notes.append(f"flags not computed: {error!r}")
+    return row
 
 
 def _finish(row: Row, combined: Combined, gate: gates.Gate, params: Parameters) -> None:
@@ -713,29 +741,57 @@ def value(
 
 
 def _flags(row: Row, p: Prepared, params: Parameters) -> list[str]:
-    """C28 flags: a data check on every row. They change neither the fair value nor the
-    gate; they point at values to look at."""
+    """C28 flags for a prepared company (see `data_flags`)."""
     cm, op = p.common, p.operating
-    ends = cm.fiscal_ends[-params.flag_share_years :]
+    return data_flags(
+        cm.fiscal_ends,
+        cm.revenue,
+        cm.revenue_rejected,
+        None if op is None else op.ebit,
+        None if op is None else (op.margin.latest_end, op.margin.latest_margin),
+        cm.shares,
+        row.fair_value,
+        row.price,
+        params,
+    )
+
+
+def data_flags(
+    fiscal_ends: Sequence[date],
+    revenue: dict[date, float],
+    revenue_rejected: Sequence[date],
+    ebit: dict[date, Fact] | None,
+    adjusted_margin: tuple[date, float] | None,
+    shares: dict[date, Fact],
+    fair_value: float | None,
+    price: float | None,
+    params: Parameters,
+) -> list[str]:
+    """C28 flags: a data check on every row, over the last 10 fiscal years. They change
+    neither the fair value nor the gate; they point at values to look at."""
+    ends = list(fiscal_ends[-params.flag_share_years :])
     flags: list[str] = []
-    if op is not None:
-        flags += [
-            f"EBIT above revenue in {d} (margin {margin:.0%})"
-            for d, margin in op.margin.margins.items()
-            if margin > 1
-        ]
+    for d in ends:
+        if ebit is not None and d in ebit and revenue.get(d, 0) > 0:
+            margin = ebit[d].value / revenue[d]
+            if margin > 1:
+                flags.append(f"EBIT above revenue in {d} (margin {margin:.0%})")
+    if adjusted_margin is not None and adjusted_margin[1] > 1:
+        d, margin = adjusted_margin
+        flags.append(f"EBIT after one-offs above revenue in {d} (margin {margin:.0%})")
     flags += [
         f"revenue zero or negative in every tag for {d}"
-        for d in cm.revenue_rejected
-        if d >= ends[0]
+        for d in revenue_rejected
+        if not ends or d >= ends[0]
     ]
     limit = params.flag_share_change
-    shares = [(d, cm.shares[d].value) for d in ends if d in cm.shares]
-    for (a, before), (b, after) in pairwise(shares):
-        if before > 0 and abs(after / before - 1) > limit:
-            flags.append(f"diluted shares {after / before - 1:+.0%} from {a} to {b}")
-    if row.fair_value is not None and row.price:
-        ratio = row.fair_value / row.price
+    for a, b in pairwise(ends):  # adjacent fiscal years only, both with a count
+        if a in shares and b in shares and shares[a].value > 0:
+            change = shares[b].value / shares[a].value - 1
+            if abs(change) > limit:
+                flags.append(f"diluted shares {change:+.0%} from {a} to {b}")
+    if fair_value is not None and price:
+        ratio = fair_value / price
         if ratio > params.flag_fv_high or ratio < params.flag_fv_low:
             flags.append(f"fair value {ratio:.2f}x the price")
     return flags

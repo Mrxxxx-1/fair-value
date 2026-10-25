@@ -381,11 +381,11 @@ def test_flags(world):
     shares = dict(p.common.shares) | {
         t: replace(p.common.shares[t], value=p.common.shares[prior].value * 1.6)
     }
-    margins = dict(op.margin.margins) | {prior: 1.2}
+    ebit = dict(op.ebit) | {prior: replace(op.ebit[prior], value=p.common.revenue[prior] * 1.2)}
     odd = replace(
         p,
         common=replace(p.common, shares=shares, revenue_rejected=(t,)),
-        operating=replace(op, margin=replace(op.margin, margins=margins)),
+        operating=replace(op, ebit=ebit),
     )
     row = pc.Row("MSFT", "Microsoft", "IT", "operating", 100.0, fair_value=350.0)
     flags = pc._flags(row, odd, P)
@@ -394,3 +394,75 @@ def test_flags(world):
     assert f"diluted shares +60% from {prior} to {t}" in flags
     assert "fair value 3.50x the price" in flags
     assert pc._flags(pc.Row("X", "X", "IT", "operating", 100.0, fair_value=300.0), p, P) == []
+
+
+def _flag_inputs(**kw):
+    """data_flags arguments for a 12-year synthetic company, overridable."""
+    from fair_value.data.edgar import Fact
+
+    ends = [date(y, 12, 31) for y in range(2014, 2026)]
+    args = {
+        "fiscal_ends": ends,
+        "revenue": dict.fromkeys(ends, 100.0),
+        "revenue_rejected": (),
+        "ebit": {d: Fact(d, 10.0, "OperatingIncomeLoss") for d in ends},
+        "adjusted_margin": (ends[-1], 0.10),
+        "shares": {d: Fact(d, 100.0, "Diluted") for d in ends},
+        "fair_value": 100.0,
+        "price": 100.0,
+        "params": P,
+    }
+    return args | kw
+
+
+def test_flag_boundaries():
+    from fair_value.data.edgar import Fact
+
+    assert pc.data_flags(**_flag_inputs()) == []
+    # exactly 1/3x and 3x of the price aren't flagged; just beyond is
+    assert pc.data_flags(**_flag_inputs(fair_value=100 / 3)) == []
+    assert pc.data_flags(**_flag_inputs(fair_value=300.0)) == []
+    assert pc.data_flags(**_flag_inputs(fair_value=33.0)) == ["fair value 0.33x the price"]
+    # exactly +50% isn't more than 50%
+    d = date(2025, 12, 31)
+    shares = _flag_inputs()["shares"]
+    assert pc.data_flags(**_flag_inputs(shares=shares | {d: Fact(d, 150.0, "Diluted")})) == []
+    assert pc.data_flags(**_flag_inputs(shares=shares | {d: Fact(d, 151.0, "Diluted")})) == [
+        "diluted shares +51% from 2024-12-31 to 2025-12-31"
+    ]
+
+
+def test_flags_cover_ten_years_and_adjacent_years_only():
+    from fair_value.data.edgar import Fact
+
+    base = _flag_inputs()
+    # EBIT above revenue in 2016 is inside the last 10 years (2016-2025), 2015 isn't
+    ebit = base["ebit"] | {
+        date(2015, 12, 31): Fact(date(2015, 12, 31), 120.0, "x"),
+        date(2016, 12, 31): Fact(date(2016, 12, 31), 120.0, "x"),
+    }
+    assert pc.data_flags(**_flag_inputs(ebit=ebit)) == [
+        "EBIT above revenue in 2016-12-31 (margin 120%)"
+    ]
+    # the latest margin after one-offs is checked too
+    assert pc.data_flags(**_flag_inputs(adjusted_margin=(date(2025, 12, 31), 1.1))) == [
+        "EBIT after one-offs above revenue in 2025-12-31 (margin 110%)"
+    ]
+    # a missing year: 2023 -> 2025 isn't compared as one year
+    shares = {d: f for d, f in base["shares"].items() if d.year != 2024}
+    shares[date(2025, 12, 31)] = Fact(date(2025, 12, 31), 160.0, "Diluted")
+    assert pc.data_flags(**_flag_inputs(shares=shares)) == []
+
+
+def test_failed_rows_carry_flags_and_notes(world):
+    """C28 on rows that fail in pass 1: the revenue and share data still gets checked."""
+    m, data, _, _ = world
+    f, raw = data["KVUE"]
+    from fair_value.data.universe import parse_constituents
+
+    table = pd.read_csv(FX / "universe" / "sp500_wikipedia.csv")
+    kvue = next(c for c in parse_constituents(table) if c.ticker == "KVUE")
+    row = pc.failed_row(kvue, "operating", f, raw, m, "test failure", P)
+    assert (row.reason, row.model, row.price is not None) == ("test failure", "operating", True)
+    assert isinstance(row.flags, list)
+    assert not any(n.startswith("flags not computed") for n in row.notes)
