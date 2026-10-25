@@ -36,7 +36,8 @@ def run(
         raise typer.Exit(1) from stop
     path = write(result, out)
     undervalued = sum(r.undervalued for r in result.rows)
-    typer.echo(f"{len(result.rows)} constituents, {undervalued} undervalued → {path}")
+    # ASCII only: a Windows console in cp1252 can't print "→"
+    typer.echo(f"{len(result.rows)} constituents, {undervalued} undervalued -> {path}")
 
 
 @app.command()
