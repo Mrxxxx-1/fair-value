@@ -41,6 +41,44 @@ def run(
 
 
 @app.command()
+def backtest(
+    start: Annotated[str, typer.Option(help="First quarter-end, YYYY-MM-DD.")] = "2016-03-31",
+    end: Annotated[str, typer.Option(help="Last quarter-end, YYYY-MM-DD.")] = "2025-12-31",
+    data_date: Annotated[
+        str | None,
+        typer.Option(
+            "--data-date",
+            help="Data snapshot (prices before it). Default: the latest cached one, else today.",
+        ),
+    ] = None,
+    cache: Annotated[Path, typer.Option(help="Raw provider cache root.")] = Path("data/raw"),
+    out: Annotated[Path, typer.Option(help="Report root.")] = Path("reports"),
+) -> None:
+    """Run the screen as of every quarter-end and write reports/backtest/<date>/index.html."""
+    from fair_value.config import Parameters
+    from fair_value.pipeline.backtest import data_date_for, run_backtest
+    from fair_value.report.backtest import write
+
+    snapshot = date.fromisoformat(data_date) if data_date else data_date_for(cache, date.today())
+    try:
+        result = run_backtest(
+            date.fromisoformat(start),
+            date.fromisoformat(end),
+            snapshot,
+            Parameters(),
+            cache,
+            progress=lambda line: typer.echo(line, err=True),
+        )
+    except RuntimeError as stop:  # missing SEC_USER_AGENT
+        typer.echo(f"Backtest stopped: {stop}", err=True)
+        raise typer.Exit(1) from stop
+    path = write(result, out)
+    overall = result.summaries[0]
+    excess = "n/a" if overall.excess_benchmark is None else f"{overall.excess_benchmark:+.1%}"
+    typer.echo(f"{len(result.dates)} dates, avg excess vs ^SP500TR {excess} -> {path}")
+
+
+@app.command()
 def version() -> None:
     """Print the package version."""
     from importlib.metadata import version as pkg_version

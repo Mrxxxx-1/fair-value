@@ -246,10 +246,49 @@ Owner rulings where SPEC.md is ambiguous. Code cites them by ID.
 - **C29. Run of 2026-10-24.** The owner checked the thirteen undervalued names against their 10-K inputs, and they stand. Weyerhaeuser's $40.15 uses the five-year FFO average, because its latest FFO per share ($1.15) is outside the 20% band.
 - **C30. Share counts in the wrong unit.** Some 10-Ks tag diluted shares in thousands or millions, or 1,000× too large (EG, BRO, COP, DLR, GRMN, HST, PCAR, WRB, MCD, SHW, NTRS). On the raw EDGAR counts, before C24, the series breaks wherever one year differs from the year before by more than 10^2.5 (about 316×); each break is rounded to the nearest power of 1,000. The scale is the latest year's, unless the latest count is under 1,000,000 shares: then the latest year at or above it sets the scale (McDonald's 716 is multiplied by 1,000,000 onto the 2020 count of 750.1 million). Every run on the other side of a break is multiplied when it is small and divided when it is large (Sherwin-Williams 2007 ÷ 1,000, Northern Trust 2008 ÷ 1,000,000); the year is kept, with a note per year. Real corporate events (IPOs, mergers) stay well below the break. If no year reaches 1,000,000 shares, the counts stay as reported: a too-small count can't be told from a too-big one, and the C28 share flag still shows the jump.
 
+## Backtest substitutions
+
+These apply only to `fv backtest`, never to the live `fv run`. They were chosen on 2026-11-09, and the owner made them final for the v1 baseline on 2026-11-11 (the 39-date run of data snapshot 2026-11-09). The backtest runs the live screen (same SPEC.md rules, S1–S12, C1–C30) as of each quarter-end from 2016-03-31 to 2025-12-31. Each as-of date D sees only:
+
+- EDGAR 10-K facts filed on or before D (latest filing wins among those);
+- prices, ^TNX and ^GSPC closes before D;
+- the 60 months of beta returns before D's month.
+
+Each code below is recorded on the rows it touches.
+
+- **B1. No consensus.** yfinance keeps only today's analyst estimates, so S1's fallback applies at every date: the 5-year historical revenue CAGR, floored at 0% and capped at 15%, for both forecast years. *(Operating rows.)*
+- **B2. No trailing quarters.** yfinance keeps only the last few quarters, so the normalized-EPS revenue is the latest fiscal year filed before D, not the trailing four quarters. *(Operating rows, and utility rows, whose P/E leg uses the same normalized EPS.)*
+- **B3. No yfinance statement fallbacks.** yfinance statements cover about four current years and carry no filing date, so they are left out at every date (owner ruling for v1: every date relies on point-in-time EDGAR data only, with no 2021–2025 recency bias). The affected steps:
+  - S6's second source of interest expense (S6's implied interest still applies);
+  - S8's one-off items (nothing is removed);
+  - S10's yfinance `Total Debt` step (an incomplete EDGAR debt balance gives no fair value);
+  - S11's yfinance cash;
+  - S12's yfinance interest income (S12's zero applies);
+  - C17's free cash flow (a name diluting more than 3% a year fails the dilution check).
+  
+  *(Operating, REIT and utility rows.)*
+- **B4. Trailing dividends.** The utility DDM's next-year dividend is the sum of yfinance dividends (by ex-date) in the 12 calendar months before D, in place of yfinance's current indicated `dividendRate`. *(Utility rows.)*
+- **B5. GICS.** A continuing member uses today's GICS classification at every date, since no point-in-time GICS source exists. The owner kept this for v1. Known effect: names that GICS reclassified in 2023 are routed by today's sector at earlier dates (Fiserv and other payment processors, IT before 2023, are valued as financials). A removed member uses the GICS strings and CIK in the latest quarter-end Wikipedia revision of the constituents list taken while it was still a member. *(Every row; the source is noted.)*
+- **B6. Split basis.** yfinance prices and dividends are split-adjusted to today, while C24 scales share counts only for splits up to D. So prices and dividends before D are multiplied by the split ratios after D, which puts them on D's share basis. Total returns use adjusted-close ratios, which this doesn't change. *(Rows with a split after D.)*
+- **B7. Membership and coverage.** Members at D are today's S&P 500 list with every change in Wikipedia's "Historical components of the S&P 500" changes table dated after D undone. A change dated D already applies. A ticker that leaves the index after D is a removed member at D even when today's list holds it again, since today's holder may be a different company under a recycled ticker (DD was E.I. du Pont, CIK 30554, until 2017; DOW was Dow Chemical until 2019). A member is covered when:
+  - yfinance has a close in the 14 days before D;
+  - for a removed member, also: a CIK in the B5 revision, that same CIK on the ticker in SEC's current ticker map (so the ticker's price history is the same company's, not a later holder of a recycled ticker), and GICS strings in the 2023 map with a matching sector.
+
+  The CIK overrides and the CIK review flags of "Ticker -> CIK" apply as in the live run, against the facts filed by D. Every other member is a coverage gap, counted and listed per date with the reason (the report, `gaps.csv`). Gaps are not screened. Companies that were acquired or delisted have no yfinance prices, so the covered universe is survivorship-biased. The owner chose this ("Survivors only, report gap") and kept the CIK and 2023 GICS map conditions for v1. Known v1 limitation: a removed member whose ticker was later renamed is a gap even when SEC maps the new ticker to the same CIK (LB, now BBWI; also "not in any revision while a member" for renames the revisions don't show).
+
+Returns: each covered name's total return (yfinance adjusted close) runs from the last close before D to the last close before D + 12 months. If either close is more than 14 days before its date, the name has no return; the report counts picks without one. The picks are D's undervalued rows, equal-weighted. They are compared with (owner ruling for v1: ^SP500TR is the primary benchmark, ^GSPC is shown for reference):
+
+- ^SP500TR (total return, the benchmark);
+- ^GSPC (price only, shown);
+- the equal-weighted covered universe at D (all covered members, including those with no fair value and BRK.B; for a model, those routed to it). The owner kept this definition for v1.
+
+A date whose 12-month window hasn't ended is shown as partial, to the last price date before the data date, and left out of the averages. Wikipedia revisions are fetched for every quarter-end up to the data date, so a date's coverage doesn't depend on the run's `--start` and `--end`.
+
 ## Caching and keys
 
 - Raw provider responses go to `data/raw/<source>/<run date>/`. `data/` is gitignored. EDGAR is cached as the original JSON. yfinance is cached as CSV plus `info.json`, in the same layout as `tests/fixtures/yfinance`, so the run cache and the tests share one loader.
 - A run date fixes the snapshot, so a re-run on the same date never refetches.
 - Price windows are anchored to the run date (6 years of monthly closes, 14 days of daily closes up to the run date), so a past `--date` still finds the closes before it (C25). Statements, estimates and `info` are always the current ones, so a past run date is not a full point-in-time replay.
+- The backtest caches under `data/raw/backtest/<data date>/`: Wikipedia tables and revisions, full daily price histories, and EDGAR company facts slimmed to the tags in `edgar_tags.CONCEPTS` (10-K records only). Wikipedia gets a generic User-Agent with no contact address.
 - A cached ticker without `splits.csv` (cached before C24) gets its split history fetched once; the rest of the cache isn't refetched.
 - Keys and contact details (`SEC_USER_AGENT`, later FMP) live in environment variables or `~/.openbb_platform/user_settings.json`. Never in the repo.

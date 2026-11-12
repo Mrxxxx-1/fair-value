@@ -45,12 +45,18 @@ def _pick_unit(units: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
     return next(iter(units.values()), [])  # a tag can carry an empty units block (CAH)
 
 
-def _annual_records(records: list[dict[str, Any]]) -> dict[date, tuple[str, float]]:
+def _annual_records(
+    records: list[dict[str, Any]], as_of: date | None = None
+) -> dict[date, tuple[str, float]]:
     """Fiscal-year (filing date, value) from 10-K filings, keyed by period end. Latest
-    filing wins."""
+    filing wins. With `as_of` (a backtest date), only filings on or before it are seen,
+    so a later restatement or a later year can't leak in."""
+    cutoff = None if as_of is None else as_of.isoformat()
     best: dict[date, tuple[str, float]] = {}
     for rec in records:
         if rec.get("form") not in ANNUAL_FORMS:
+            continue
+        if cutoff is not None and rec["filed"] > cutoff:
             continue
         end = date.fromisoformat(rec["end"])
         start = rec.get("start")
@@ -72,7 +78,10 @@ def _annual_values(records: list[dict[str, Any]]) -> dict[date, float]:
 class CompanyFacts:
     """Annual series for one company, built from its `companyfacts` JSON."""
 
-    def __init__(self, raw: dict[str, Any]) -> None:
+    def __init__(self, raw: dict[str, Any], as_of: date | None = None) -> None:
+        """`as_of` makes every series point-in-time: only 10-Ks filed on or before it
+        count (backtest). None, the live screen, sees every filing."""
+        self.as_of = as_of
         self.cik: int | None = raw.get("cik")
         self.name: str | None = raw.get("entityName")
         self._gaap: dict[str, Any] = raw.get("facts", {}).get("us-gaap", {})
@@ -84,7 +93,9 @@ class CompanyFacts:
             body = self._gaap.get(tag)
             if body is None:
                 continue
-            for end, (filed, value) in _annual_records(_pick_unit(body["units"])).items():
+            for end, (filed, value) in _annual_records(
+                _pick_unit(body["units"]), self.as_of
+            ).items():
                 if end not in merged:
                     merged[end] = Fact(end, value, tag, filed=date.fromisoformat(filed))
         return dict(sorted(merged.items()))
@@ -102,7 +113,7 @@ class CompanyFacts:
         for tag in CONCEPTS["revenue"]:
             body = self._gaap.get(tag)
             if body is not None:
-                per_tag.append((tag, _annual_records(_pick_unit(body["units"]))))
+                per_tag.append((tag, _annual_records(_pick_unit(body["units"]), self.as_of)))
         operating = self.concept("operating_income")
         out: Series = {}
         rejected: list[date] = []
@@ -222,6 +233,21 @@ class CompanyFacts:
         return dict(sorted(out.items()))
 
 
+def slim(raw: dict[str, Any]) -> dict[str, Any]:
+    """Company facts reduced to what `CompanyFacts` reads: the us-gaap tags in `CONCEPTS`
+    and their 10-K records. The backtest holds hundreds of companies in memory at once."""
+    tags = {tag for names in CONCEPTS.values() for tag in names}
+    gaap = raw.get("facts", {}).get("us-gaap", {})
+    kept: dict[str, Any] = {}
+    for tag in tags & gaap.keys():
+        units = {
+            unit: [r for r in records if r.get("form") in ANNUAL_FORMS]
+            for unit, records in gaap[tag].get("units", {}).items()
+        }
+        kept[tag] = {"units": units}
+    return {"cik": raw.get("cik"), "entityName": raw.get("entityName"), "facts": {"us-gaap": kept}}
+
+
 def sec_user_agent() -> str:
     ua = os.environ.get("SEC_USER_AGENT", "").strip()
     if not ua:
@@ -261,7 +287,10 @@ class EdgarClient:
         return resp.json()
 
     def company_facts(self, cik: int) -> CompanyFacts:
-        return CompanyFacts(self._get_json(self.FACTS_URL.format(cik=cik), f"CIK{cik:010d}.json"))
+        return CompanyFacts(self.company_facts_raw(cik))
+
+    def company_facts_raw(self, cik: int) -> dict[str, Any]:
+        return self._get_json(self.FACTS_URL.format(cik=cik), f"CIK{cik:010d}.json")
 
     def ticker_ciks(self) -> dict[str, int]:
         raw = self._get_json(self.TICKERS_URL, "company_tickers.json")

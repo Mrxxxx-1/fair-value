@@ -109,6 +109,13 @@ class Parameters(BaseModel):
     flag_fv_high: float = 3.0  # fair value above 3x the price
     flag_fv_low: float = 1 / 3  # fair value below one-third of the price
 
+    # ---- DATA.md, "Backtest substitutions" (fv backtest only) ----
+    backtest_forward_months: int = 12  # returns run 12 months from each as-of date
+    backtest_dividend_months: int = 12  # B4: trailing dividends over the 12 months before
+    # B7 / returns: a close older than this doesn't count; also the daily price and ^TNX
+    # window handed to the pipeline (the live fetch's 14 days), so a covered name has a close
+    backtest_stale_days: int = 14
+
     # ---- DATA.md substitutions ----
     revenue_cagr_years: int = 5  # S1: 5-year historical revenue CAGR fallback
     revenue_cagr_floor: float = 0.0  # S1: floored at 0%

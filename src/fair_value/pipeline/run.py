@@ -34,6 +34,10 @@ from fair_value.screen.routing import route
 from fair_value.valuation.common import NoFairValue
 
 Progress = Callable[[str], None]
+# A constituent's EDGAR facts and yfinance data; raising drops that name, not the run.
+Loader = Callable[[Constituent], tuple[CompanyFacts, yf.YfRaw]]
+# CIK review notes for a constituent, given its facts (live run: universe.cik_flags).
+Review = Callable[[Constituent, CompanyFacts], list[str]]
 
 
 @dataclass(frozen=True)
@@ -96,38 +100,58 @@ def run(
     edgar = EdgarClient(run_date, cache_root)
     try:
         sec_ciks = edgar.ticker_ciks()
-        data: dict[str, tuple[CompanyFacts, yf.YfRaw]] = {}
-        prepared: dict[str, pc.Prepared] = {}
-        rows: dict[str, pc.Row] = {}
-        flags: dict[str, list[str]] = {}
-        for i, c in enumerate(constituents, 1):
-            progress(f"[{i}/{len(constituents)}] {c.ticker}")
-            model = route(c.ticker, c.sub_industry, params)
-            if model is None:
-                rows[c.ticker] = pc.no_fair_value_row(c, None, None, "excluded (SPEC.md, Universe)")
-                continue
-            try:
-                facts = edgar.company_facts(c.cik)
-                raw = _yf(c.yf_symbol, run_date, cache_root)
-            except Exception as error:  # a provider failure drops this name, not the run
-                rows[c.ticker] = pc.no_fair_value_row(c, model, None, f"data fetch failed: {error}")
-                continue
-            flags[c.ticker] = cik_flags(c, sec_ciks, len(facts.concept("revenue")))
-            data[c.ticker] = (facts, raw)
-            try:
-                ready = pc.prepare(c, facts, raw, market, params)
-            except NoFairValue as missing:
-                rows[c.ticker] = pc.failed_row(c, model, facts, raw, market, str(missing), params)
-                continue
-            except Exception as error:  # malformed provider data for this name
-                rows[c.ticker] = pc.failed_row(
-                    c, model, facts, raw, market, f"data error: {error!r}", params
-                )
-                continue
-            if ready is not None:
-                prepared[c.ticker] = ready
+
+        def load(c: Constituent) -> tuple[CompanyFacts, yf.YfRaw]:
+            return edgar.company_facts(c.cik), _yf(c.yf_symbol, run_date, cache_root)
+
+        def review(c: Constituent, facts: CompanyFacts) -> list[str]:
+            return cik_flags(c, sec_ciks, len(facts.concept("revenue")))
+
+        rows = screen(constituents, load, market, params, progress, review)
     finally:
         edgar.close()
+    return RunResult(run_date, params, market, rows)
+
+
+def screen(
+    constituents: list[Constituent],
+    load: Loader,
+    market: pc.MarketInputs,
+    params: Parameters,
+    progress: Progress = lambda _: None,
+    review: Review | None = None,
+) -> list[pc.Row]:
+    """Both passes over a universe, ranked: the live run and every backtest date."""
+    data: dict[str, tuple[CompanyFacts, yf.YfRaw]] = {}
+    prepared: dict[str, pc.Prepared] = {}
+    rows: dict[str, pc.Row] = {}
+    flags: dict[str, list[str]] = {}
+    for i, c in enumerate(constituents, 1):
+        progress(f"[{i}/{len(constituents)}] {c.ticker}")
+        model = route(c.ticker, c.sub_industry, params)
+        if model is None:
+            rows[c.ticker] = pc.no_fair_value_row(c, None, None, "excluded (SPEC.md, Universe)")
+            continue
+        try:
+            facts, raw = load(c)
+        except Exception as error:  # a provider failure drops this name, not the run
+            rows[c.ticker] = pc.no_fair_value_row(c, model, None, f"data fetch failed: {error}")
+            continue
+        if review is not None:
+            flags[c.ticker] = review(c, facts)
+        data[c.ticker] = (facts, raw)
+        try:
+            ready = pc.prepare(c, facts, raw, market, params)
+        except NoFairValue as missing:
+            rows[c.ticker] = pc.failed_row(c, model, facts, raw, market, str(missing), params)
+            continue
+        except Exception as error:  # malformed provider data for this name
+            rows[c.ticker] = pc.failed_row(
+                c, model, facts, raw, market, f"data error: {error!r}", params
+            )
+            continue
+        if ready is not None:
+            prepared[c.ticker] = ready
 
     peers = [p.peer for p in prepared.values() if p.peer is not None]
     reit_peers = [p.reit_peer for p in prepared.values() if p.reit_peer is not None]
@@ -157,4 +181,4 @@ def run(
             rows[ticker] = row
     for ticker, notes in flags.items():
         rows[ticker].notes.extend(f"CIK review: {n}" for n in notes)
-    return RunResult(run_date, params, market, _sort(list(rows.values())))
+    return _sort(list(rows.values()))

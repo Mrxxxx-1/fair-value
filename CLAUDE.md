@@ -20,6 +20,8 @@ Screens the S&P 500 for stocks trading at least 25% below a computed fair value,
 
   DATA.md's clarifications C1–C30 settle ambiguous SPEC.md rules: fade schedule, current margin, non-positive DCF, consensus base, sensitivity grid, semiconductors, capital structure 4 of 5, non-positive median margin, Graham with untagged intangibles, empty multiples leg, EV/Sales peers, financials payout and EPS, utilities' dividend leg, Real Estate routing, REIT peer multiple, and the quality-gate inputs C17–C23 (FCF per share, coverage EBIT, REIT EBITDA, financial earnings, gate readings, single-leg edges, short share history), share splits (C24), the ^TNX date (C25), revenue tags (C26), two EV/Sales peers (C27), data flags (C28) and share counts in the wrong unit (C30).
 
+  Backtest substitutions B1–B7 in DATA.md apply only to `fv backtest` (point-in-time data, coverage, returns), never to the live run.
+
   Cite the ID in code and on output rows. The EDGAR handling rules in DATA.md (CIK overrides, unit preference, tag fallbacks) are mandatory too.
 
 ## Commands
@@ -30,6 +32,7 @@ uv run python scripts/check.py       # all checks: format, lint, pyright, pytest
 uv run python scripts/check.py --fix # same, after formatting and safe lint fixes
 uv run pytest -m live                # network tests only (real providers)
 uv run fv run                        # full screen → reports/<date>/index.html
+uv run fv backtest                   # quarter-ends 2016–2025 → reports/backtest/<data date>/
 ```
 
 "Done" means `scripts/check.py` passes.

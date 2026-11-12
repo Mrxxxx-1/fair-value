@@ -363,3 +363,39 @@ class TestRevenueRules:
         assert rev[self.D].value == 19.5
         note = rev[self.D].note or ""
         assert "not positive" in note and "below operating income" in note
+
+
+class TestPointInTime:
+    """Backtest as-of filtering: a filing after the as-of date is invisible."""
+
+    def test_restatement_filed_after_as_of_is_not_visible(self):
+        records = [
+            rec("2021-12-31", 100.0, "2022-02-15", "2021-01-01"),
+            rec("2021-12-31", 80.0, "2024-02-15", "2021-01-01"),  # restated later
+        ]
+        raw = {"facts": {"us-gaap": {"Revenues": {"units": {"USD": records}}}}}
+        as_of_2023 = CompanyFacts(raw, as_of=date(2023, 6, 30))
+        assert as_of_2023.concept("revenue")[date(2021, 12, 31)].value == 100.0
+        assert CompanyFacts(raw).concept("revenue")[date(2021, 12, 31)].value == 80.0
+
+    def test_filing_on_the_as_of_date_is_visible_and_later_years_are_not(self):
+        records = [
+            rec("2021-12-31", 100.0, "2022-02-15", "2021-01-01"),
+            rec("2022-12-31", 110.0, "2023-02-15", "2022-01-01"),
+        ]
+        raw = {"facts": {"us-gaap": {"Revenues": {"units": {"USD": records}}}}}
+        on_filing_day = CompanyFacts(raw, as_of=date(2022, 2, 15)).concept("revenue")
+        assert list(on_filing_day) == [date(2021, 12, 31)]
+        assert CompanyFacts(raw, as_of=date(2022, 2, 14)).concept("revenue") == {}
+
+    def test_as_of_reaches_derived_series(self, facts):
+        # NVDA's FY2022 diluted shares: 2,535M was filed 2024-02-21 (the latest 10-K
+        # with that year); as of 2023-06-30 only earlier filings count
+        import json
+        from pathlib import Path
+
+        raw = json.loads((Path(__file__).parent / "fixtures" / "edgar" / "NVDA.json").read_text())
+        shares = CompanyFacts(raw, as_of=date(2023, 6, 30)).diluted_shares()
+        assert all(f.filed is not None and f.filed <= date(2023, 6, 30) for f in shares.values())
+        assert max(shares) <= date(2023, 1, 29)
+        assert facts("NVDA").diluted_shares()[date(2022, 1, 30)].filed == date(2024, 2, 21)

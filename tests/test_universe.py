@@ -1,3 +1,4 @@
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -62,3 +63,66 @@ def test_gics_fields(constituents):
     jpm, duk, pld = constituents["JPM"], constituents["DUK"], constituents["PLD"]
     assert (jpm.sector, duk.sector, pld.sector) == ("Financials", "Utilities", "Real Estate")
     assert constituents["XOM"].sub_industry == "Integrated Oil & Gas"
+
+
+class TestMembership:
+    """Rebuilding past S&P 500 members from today's list and the changes table."""
+
+    @staticmethod
+    def changes():
+        from fair_value.data.universe import parse_changes
+
+        table = pd.DataFrame(
+            {
+                "date": ["October 30, 2026", "June 23, 2025", "March 31, 2016", "March 1, 2016"],
+                "added": ["OKTA", "NEW", "LATE", "OLD"],
+                "added_name": ["Okta", "New Co", "Late Co", "Old Co"],
+                "removed": ["KVUE", None, "GONE", None],
+                "removed_name": ["Kenvue", None, "Gone Co", None],
+                "reason": ["Kimberly-Clark acquired Kenvue.", "Cap change", "x", "y"],
+            }
+        )
+        return parse_changes(table)
+
+    def test_parse(self):
+        first = self.changes()[0]
+        assert (first.effective, first.added, first.removed, first.removed_name) == (
+            date(2026, 10, 30),
+            "OKTA",
+            "KVUE",
+            "Kenvue",
+        )
+        assert self.changes()[1].removed is None  # an addition with no removal
+
+    def test_changes_after_the_date_are_undone(self):
+        from fair_value.data.universe import members_as_of
+
+        today = {
+            "OKTA": "Okta",
+            "NEW": "New Co",
+            "LATE": "Late Co",
+            "OLD": "Old Co",
+            "AAPL": "Apple",
+        }
+        # As of 2025-12-31: OKTA's addition is undone and Kenvue is back; NEW (2025-06-23) stays
+        assert members_as_of(today, self.changes(), date(2025, 12, 31)) == {
+            "NEW": "New Co",
+            "LATE": "Late Co",
+            "OLD": "Old Co",
+            "AAPL": "Apple",
+            "KVUE": "Kenvue",
+        }
+
+    def test_change_on_the_date_already_applies(self):
+        from fair_value.data.universe import members_as_of
+
+        today = {"LATE": "Late Co", "OLD": "Old Co"}
+        # (Kenvue, removed in 2026, is back at both dates)
+        # 2016-03-31: LATE replaced GONE that day, so at the close LATE is in, GONE out
+        assert members_as_of(today, self.changes(), date(2016, 3, 31)) == today | {"KVUE": "Kenvue"}
+        # a day earlier, GONE is back and LATE isn't in yet
+        assert members_as_of(today, self.changes(), date(2016, 3, 30)) == {
+            "OLD": "Old Co",
+            "GONE": "Gone Co",
+            "KVUE": "Kenvue",
+        }
