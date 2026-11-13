@@ -24,6 +24,7 @@ from fair_value.data.universe import Constituent
 from fair_value.screen import gate as gates
 from fair_value.screen import rule
 from fair_value.screen.combine import Combined, Status, combine_operating, combine_utility
+from fair_value.screen.ranges import PriceRanges, price_ranges
 from fair_value.screen.routing import Model, route
 from fair_value.valuation import market
 from fair_value.valuation.bridge import (
@@ -333,6 +334,7 @@ class Row:
     gate_failed: tuple[str, ...] = ()
     undervalued: bool = False
     high_conviction: bool = False
+    ranges: PriceRanges | None = None  # buy and sell ranges; undervalued rows only
     substitutions: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     reason: str | None = None  # why there's no fair value
@@ -414,6 +416,14 @@ def _finish(row: Row, combined: Combined, gate: gates.Gate, params: Parameters) 
         _record(row, notes=[combined.reason])
     if combined.status == "no fair value":
         row.reason = combined.reason
+
+
+def _ranges(
+    row: Row, legs: dict[str, float | None], params: Parameters, graham: float | None = None
+) -> None:
+    """SPEC.md, "Price ranges": buy and sell ranges, on undervalued rows only."""
+    if row.undervalued:
+        row.ranges = price_ranges(row.status, row.fair_value, legs, graham, params)
 
 
 def _recent(series: dict[date, Fact], ends: Sequence[date], years: int = 5) -> dict[date, Fact]:
@@ -578,6 +588,7 @@ def value_operating(
     row.high_conviction = rule.high_conviction_operating(
         row.undervalued, row.status, cm.price, row.dcf, row.multiples, row.graham, params
     )
+    _ranges(row, {"DCF value": row.dcf, "multiples value": row.multiples}, params, row.graham)
     return row
 
 
@@ -634,6 +645,7 @@ def value_utility(
     row.high_conviction = rule.high_conviction_utility(
         row.undervalued, row.status, cm.price, ddm.value, pe.value, params
     )
+    _ranges(row, {"DDM value": ddm.value, "P/E value": pe.value}, params)
     return row
 
 
@@ -680,6 +692,7 @@ def value_reit(
     combined = Combined("ok", value.value, None, {"P/FFO": 1.0})
     _finish(row, combined, gate, params)
     row.high_conviction = rule.high_conviction_single_leg(row.undervalued, row.status)
+    _ranges(row, {"P/FFO value": value.value}, params)
     return row
 
 
@@ -706,6 +719,7 @@ def value_financial(p: Prepared, f: CompanyFacts, params: Parameters) -> Row:
     gate = gates.financial_gate(pb.normalized_roe, cm.book_equity[t], pb.book_value_per_share)
     _finish(row, Combined("ok", pb.value, None, {"justified P/B": 1.0}), gate, params)
     row.high_conviction = rule.high_conviction_single_leg(row.undervalued, row.status)
+    _ranges(row, {"justified P/B value": pb.value}, params)
     return row
 
 

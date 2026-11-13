@@ -57,7 +57,7 @@ src/fair_value/
     universe.py    # S&P 500 constituents + GICS + CIK
     gics.py        # static GICS sub-industry → industry map; run stops on unknown strings
   valuation/     # pure functions: dcf, multiples, graham, financials, utilities, reits
-  screen/        # routing, leg combination, quality gate, screen rule, high conviction
+  screen/        # routing, leg combination, quality gate, screen rule, high conviction, price ranges
   pipeline/      # company.py: pure per-company assembly (two passes); run.py: fetch + cache + rank
   report/        # Jinja2 templates → static HTML
   cli.py         # typer entry point `fv`

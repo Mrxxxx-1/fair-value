@@ -126,6 +126,108 @@ def test_discount_and_flags_are_consistent(rows):
             assert r.gate_passed and r.discount is not None and r.discount >= 0.25 - 1e-9
         if r.high_conviction:
             assert r.undervalued
+        assert (r.ranges is not None) == r.undervalued  # SPEC.md, "Price ranges"
+
+
+def test_ranges_only_on_undervalued_rows():
+    # fair value 0.60 x 104 + 0.40 x 94 = 100: buy 70.50 to 75, sell 100 to 104
+    legs: dict[str, float | None] = {"DCF value": 104.0, "multiples value": 94.0}
+    row = pc.Row("X", "X", "IT", "operating", 70.0, fair_value=100.0, status="ok")
+    pc._ranges(row, legs, P)
+    assert row.ranges is None  # not undervalued (the gate failed, say)
+    row.undervalued = True
+    pc._ranges(row, legs, P)
+    assert row.ranges is not None
+    assert (row.ranges.buy.low, row.ranges.buy.high) == (pytest.approx(70.5), pytest.approx(75.0))
+    assert (row.ranges.sell.low, row.ranges.sell.high) == (100.0, 104.0)
+
+
+def _repriced(world, ticker: str, price: float, peers=None, reit_peers=()) -> pc.Row:
+    """The fixture company valued again at another price: the fair value and the gate
+    don't use the company's own latest close, so only the screen side moves."""
+    from dataclasses import replace
+
+    m, data, prepared, _ = world
+    p = prepared[ticker]
+    if peers is None:
+        peers = [x.peer for x in prepared.values() if x.peer]
+    f, raw = data[ticker]
+    cheap = replace(p, common=replace(p.common, price=price))
+    return pc.value(cheap, f, raw, m, peers, list(reit_peers), P)
+
+
+def test_ranges_on_disputed_operating_rows(world, rows):
+    """A disputed row: one buy price, and a sell range up to the higher leg."""
+    for ticker, higher in (("MSFT", "multiples"), ("NVDA", "DCF")):
+        base = rows[ticker]
+        assert base.status == "disputed" and base.dcf is not None and base.multiples is not None
+        fv = base.fair_value
+        assert fv == min(base.dcf, base.multiples)
+        r = _repriced(world, ticker, 0.5 * fv)
+        assert r.fair_value == pytest.approx(fv) and r.undervalued and not r.high_conviction
+        assert r.ranges is not None and not r.ranges.buy_low_is_graham  # MSFT has a Graham number
+        assert r.ranges.buy.single and r.ranges.buy.high == pytest.approx(0.75 * fv)
+        assert r.ranges.sell.low == pytest.approx(fv)
+        assert r.ranges.sell.high == pytest.approx(max(base.dcf, base.multiples))
+        assert r.ranges.sell.high_basis == f"the {higher} value"
+    base = rows["XOM"]  # the multiples leg is empty (C10): the DCF alone
+    r = _repriced(world, "XOM", 0.5 * base.fair_value)
+    assert r.undervalued and r.ranges is not None
+    assert r.ranges.buy.single and r.ranges.buy.high == pytest.approx(0.75 * base.fair_value)
+    assert r.ranges.sell.single and r.ranges.sell.high == pytest.approx(base.fair_value)
+
+
+def test_ranges_on_an_agreeing_operating_row(world, rows):
+    """Status ok with a Graham number: the lower buy end is the high-conviction price."""
+    from fair_value.valuation.multiples import PeerMetrics
+
+    p = world[2]["MSFT"]
+    base, c = rows["MSFT"], p.common.constituent
+    assert p.operating is not None and base.dcf is not None and base.graham is not None
+    e = p.operating.earnings
+    # a stand-in peer whose P/E puts the multiples value on the DCF value
+    peer = PeerMetrics(
+        "ZZZ",
+        1,
+        c.sub_industry,
+        p.common.industry_code,
+        c.sector,
+        base.dcf / e.eps,
+        None,
+        None,
+        e.margin,
+    )
+    fv = 0.60 * base.dcf + 0.25 * base.dcf + 0.15 * base.graham
+    assert base.graham < 0.75 * fv  # so the Graham number sets the lower end
+    r = _repriced(world, "MSFT", base.graham - 0.01, [peer])
+    assert r.status == "ok" and r.multiples == pytest.approx(base.dcf)
+    assert r.fair_value == pytest.approx(fv) and r.undervalued and r.high_conviction
+    assert r.ranges is not None and r.ranges.buy_low_is_graham
+    assert (r.ranges.buy.low, r.ranges.buy.high) == (base.graham, pytest.approx(0.75 * fv))
+    assert (r.ranges.sell.low, r.ranges.sell.high) == (pytest.approx(fv), pytest.approx(base.dcf))
+    # at the Graham number the price is not below it; above it, the same
+    for price in (base.graham, base.graham + 0.01):
+        r = _repriced(world, "MSFT", price, [peer])
+        assert r.undervalued and not r.high_conviction and r.ranges is not None
+
+
+def test_ranges_on_single_leg_rows(world, rows):
+    """A financial and a REIT: one buy price, which is the high-conviction price."""
+    from fair_value.valuation.reits import ReitPeer
+
+    ffo = world[2]["PLD"].ffo
+    assert ffo is not None
+    for ticker, fv, reit_peers in (
+        ("JPM", rows["JPM"].fair_value, ()),
+        ("PLD", 20.0 * ffo.value, (ReitPeer("SPG", 1, 20.0),)),
+    ):
+        r = _repriced(world, ticker, 0.75 * fv, reit_peers=reit_peers)
+        assert r.status == "ok" and r.fair_value == pytest.approx(fv)
+        assert r.undervalued and r.high_conviction and r.ranges is not None
+        assert r.ranges.buy.single and r.ranges.buy.high == pytest.approx(0.75 * fv)
+        assert r.ranges.sell.single and r.ranges.sell.high == pytest.approx(fv)
+        r = _repriced(world, ticker, 0.76 * fv, reit_peers=reit_peers)
+        assert not r.undervalued and r.ranges is None
 
 
 def test_offline_run_from_cache(tmp_path, monkeypatch):
@@ -174,10 +276,79 @@ def test_report_renders(tmp_path, monkeypatch):
         "Status",
         "Quality gate",
         "Undervalued",
+        "Buy range",
+        "Sell range",
     ):
         assert f">{column}<" in html
     assert "Not investment advice" in html
     assert 'id="MSFT"' in html and "WACC" in html
+
+
+def test_buy_prices_print_rounded_down():
+    """SPEC.md, "Price ranges": buy prices round down to the cent, sell prices to the
+    nearest cent; float rounding at a whole cent doesn't lose a cent."""
+    from fair_value.report.render import _money_down, _price_range
+    from fair_value.screen.ranges import PriceRange
+
+    assert _money_down(71.175) == "71.17"  # at 71.18 the discount on 94.9 is 24.995%
+    assert _money_down(70.507) == "70.50" and _money_down(71.176) == "71.17"
+    assert _money_down(70.5) == "70.50" and _money_down(1234.999) == "1,234.99"
+    assert _money_down(74.99999999999999) == "75.00"  # 0.75 x 100 in binary
+    assert _money_down(0.29) == "0.29"  # 0.29 x 100 = 28.999999999999996
+    assert _money_down(None) == ""
+    r = PriceRange(70.507, 71.176, "75% of the multiples value", "75% of fair value")
+    assert _price_range(r, down=True) == "70.50 to 71.17"
+    assert _price_range(r) == "70.51 to 71.18"  # a sell range rounds to the nearest cent
+    # two ends inside the same cent print as one price
+    assert _price_range(PriceRange(71.171, 71.175, "", ""), down=True) == "71.17"
+
+
+def test_report_shows_the_ranges(tmp_path, monkeypatch):
+    """An undervalued row shows both ranges in the table and the work behind them."""
+    from fair_value.report.render import render
+    from fair_value.screen.ranges import price_ranges
+
+    test_offline_run_from_cache(tmp_path, monkeypatch)
+    result = run(RUN, P, cache_root=tmp_path)
+    row = next(r for r in result.rows if r.ticker == "MSFT")
+    legs: dict[str, float | None] = {"DCF value": 104.0, "multiples value": 94.0}
+    row.status, row.fair_value, row.undervalued = "ok", 100.0, True
+    row.ranges = price_ranges("ok", 100.0, legs, None, P)
+    html = render(result)
+    assert "<td>70.50 to 75.00</td>" in html and "<td>100.00 to 104.00</td>" in html
+    assert "lower end 70.50 is 75% of the multiples value, the high-conviction price." in html
+    assert "Sell range 100.00 to 104.00: from fair value up to the DCF value." in html
+    # the Graham number sets the lower end (fair value 94.9): high conviction only below it
+    row.fair_value = 94.9
+    row.ranges = price_ranges("ok", 94.9, legs, 60.0, P)
+    html = render(result)
+    assert "<td>60.00 to 71.17</td>" in html  # 0.75 x 94.9 = 71.175, rounded down
+    assert "undervalued at or below 71.17 (75% of fair value)" in html
+    assert (
+        "lower end 60.00 is the Graham number, and the name is high conviction only below it."
+        in html
+    )
+    # a disputed name (legs 150 and 100): one buy price, no high-conviction price
+    row.status, row.fair_value = "disputed", 100.0
+    row.ranges = price_ranges(
+        "disputed", 100.0, {"DCF value": 150.0, "multiples value": 100.0}, None, P
+    )
+    html = render(result)
+    assert "<td>75.00</td>" in html and "<td>100.00 to 150.00</td>" in html
+    assert (
+        "Buy range 75.00, as of the run date: undervalued at or below 75.00 "
+        "(75% of fair value); a disputed name has no high-conviction price." in html
+    )
+    # a single-leg name: one buy price, one sell price
+    row.status, row.fair_value = "ok", 40.0
+    row.ranges = price_ranges("ok", 40.0, {"P/FFO value": 40.0}, None, P)
+    html = render(result)
+    assert "<td>30.00</td>\n  <td>40.00</td>" in html
+    assert (
+        "Buy range 30.00, as of the run date: undervalued at or below 30.00 "
+        "(75% of fair value); that is also the high-conviction price." in html
+    )
+    assert "Sell range 40.00: from fair value." in html
 
 
 def test_cli_stops_without_user_agent(monkeypatch, tmp_path):

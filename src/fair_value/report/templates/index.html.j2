@@ -64,7 +64,8 @@
 <tr>
   <th class="l">Ticker</th><th class="l">Sector</th><th class="l">Model</th><th>Price</th>
   <th>DCF / DDM</th><th>Multiples</th><th>Graham</th><th>Fair value</th><th>Discount</th>
-  <th class="l">Status</th><th class="l">Quality gate</th><th class="l">Undervalued</th><th class="l">Flags</th>
+  <th class="l">Status</th><th class="l">Quality gate</th><th class="l">Undervalued</th>
+  <th>Buy range</th><th>Sell range</th><th class="l">Flags</th>
 </tr>
 {% endmacro %}
 {% macro line(r) %}
@@ -84,6 +85,8 @@
     {% else %}<span class="bad">fail</span>: {{ r.gate_failed | join("; ") }}{% endif %}
   </td>
   <td class="l">{% if r.undervalued %}<b class="ok">Yes</b>{% if r.high_conviction %} · high conviction{% endif %}{% endif %}</td>
+  <td>{{ (r.ranges.buy if r.ranges else none) | price_range(down=true) }}</td>
+  <td>{{ (r.ranges.sell if r.ranges else none) | price_range }}</td>
   <td class="l warn" title="{{ r.flags | join('; ') }}">{% if r.flags %}⚑ {{ r.flags | length }}{% endif %}</td>
 </tr>
 {% endmacro %}
@@ -109,6 +112,11 @@
     {% if r.substitutions %}<p>Substitutions: {% for s in r.substitutions %}<span class="chip">{{ s }}</span>{% endfor %}</p>{% endif %}
     {% set d = r.detail %}
     {% if d.combined %}<p>Combination: {% for leg, w in d.combined.weights.items() %}{{ leg }} {{ w | pct(0) }}{% if not loop.last %} + {% endif %}{% endfor %}{% if d.combined.gap is not none %} · legs {{ d.combined.gap | pct }} apart{% endif %}</p>{% endif %}
+    {% if r.ranges %}
+    {% set buy, sell = r.ranges.buy, r.ranges.sell %}
+    <p>Buy range {{ buy | price_range(down=true) }}, as of the run date: undervalued at or below {{ buy.high | money_down }} ({{ buy.high_basis }}){% if r.status != "ok" %}; a disputed name has no high-conviction price{% elif r.ranges.buy_low_is_graham %}; lower end {{ buy.low | money_down }} is the Graham number, and the name is high conviction only below it{% elif buy.single %}; that is also the high-conviction price{% else %}; lower end {{ buy.low | money_down }} is {{ buy.low_basis }}, the high-conviction price{% endif %}.
+    Sell range {{ sell | price_range }}: from fair value{% if not sell.single %} up to {{ sell.high_basis }}{% endif %}.</p>
+    {% endif %}
     {% if d.wacc %}
     <p>WACC {{ d.wacc.value | pct(2) }}{% if d.wacc.floored %} (floored from {{ d.wacc.computed | pct(2) }}){% endif %} · cost of equity {{ d.wacc.cost_of_equity | pct(2) }} · cost of debt {{ d.wacc.cost_of_debt | pct(2) }} · tax {{ d.wacc.tax_rate | pct(1) }} · debt weight {{ d.wacc.debt_weight | pct(1) }}{% if d.debt_weight.net_cash %} (net cash){% endif %}</p>
     {% endif %}

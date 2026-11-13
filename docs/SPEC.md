@@ -2,7 +2,7 @@
 
 A deterministic screen that assigns every eligible S&P 500 company a fair value per share, then lists the names trading at least 25% below that value.
 
-The screen produces a fair value and a pass/fail flag. It does not size positions or place trades.
+The screen produces a fair value, a pass/fail flag and, for each passing name, a buy range and a sell range. It does not size positions or place trades.
 
 ## Undervalued
 
@@ -200,6 +200,8 @@ One row per constituent:
 | Status | `ok`, `disputed`, or `no fair value` |
 | Quality gate | Pass or fail, with the failed test named |
 | Undervalued | Yes when the screen rule passes |
+| Buy range | Price range per share; blank unless undervalued |
+| Sell range | Price range per share; blank unless undervalued |
 
 ## High conviction
 
@@ -211,6 +213,40 @@ Mark a passing operating company high conviction when all of the following hold:
 - Where a Graham number exists, price is also below that number.
 
 The same idea applies to utilities: 25% below the DDM value and 25% below the P/E value, status `ok`. Financials and REITs have one leg, so high conviction means status `ok`, the quality gate passes, and the discount is at least 25%.
+
+## Price ranges
+
+Every undervalued name gets a buy range and a sell range, in price per share. Both are read off the fair value and the legs behind it; they add no new parameter. Every other row leaves them blank.
+
+The legs here are the two primary values: DCF and multiples for an operating company, DDM and P/E value for a utility. A financial or a REIT has one leg, which is its fair value. A leg that is empty or not positive is left out.
+
+**Buy range**
+
+```
+upper end = 75% × fair value
+lower end = the highest price that passes every high-conviction price test
+```
+
+- The upper end is the screen threshold: at or below it, the discount is at least 25%.
+- With status `ok`, the lower end is the lowest of the upper end, 75% of each leg, and the Graham number where one exists. High conviction needs the price below the Graham number, so when the Graham number sets the lower end (or ties with what does), the name is high conviction only under it, not at it.
+- A disputed name can't be high conviction, so its lower end equals its upper end.
+
+**Sell range**
+
+```
+lower end = fair value
+upper end = the higher leg
+```
+
+- The lower end is where the discount reaches zero.
+- The upper end is the higher leg, for a disputed name too, whose fair value is the lower leg.
+- The Graham number is not a leg of the sell range. The upper end is never below the fair value: when the Graham number lifts the blend above both legs, or only one leg is positive, the sell range is the fair value alone.
+
+Buy-range prices are printed rounded down to the cent, so a printed price never sits above the threshold it stands for. Sell-range prices print to the nearest cent, like every other price. The rounding is for display only; the stored ends are not rounded.
+
+A range whose two ends print the same is shown as one price. Financials and REITs always have one buy price and one sell price.
+
+The ranges belong to the run date. Fair value moves with prices, rates and filings, so a later run gives different ranges.
 
 ## Parameters
 
@@ -227,8 +263,7 @@ Fixed for every run so the list is reproducible.
 | Blend when legs agree | 60% DCF / 40% multiples |
 | Graham weight when eligible | 15%, taken from the multiples weight |
 | Agreement limit | Higher leg at most 25% above the lower leg |
-| Screen threshold | Price at most 75% of fair value |
-| Peer-set minimum | 5 names |
+| Screen threshold | Price at most 75% of fair value || Peer-set minimum | 5 names |
 | Beta | 5-year monthly, shrunk one-third toward 1 |
 | Tax rate bounds | 15% to 28% |
 | Terminal-value gate | Under 75% of enterprise value |

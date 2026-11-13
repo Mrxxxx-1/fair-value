@@ -6,6 +6,7 @@ discount, and a details block per company that shows the work behind the number
 """
 
 from dataclasses import asdict, is_dataclass
+from math import floor
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,8 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from fair_value.pipeline.company import Row
 from fair_value.pipeline.run import RunResult
+from fair_value.screen.ranges import PriceRange
+from fair_value.valuation.common import at_most
 
 TEMPLATES = Path(__file__).parent / "templates"
 
@@ -23,6 +26,27 @@ def _money(value: float | None) -> str:
 
 def _pct(value: float | None, digits: int = 1) -> str:
     return "" if value is None else f"{value:.{digits}%}"
+
+
+def _money_down(value: float | None) -> str:
+    """A buy-range price, rounded down to the cent (SPEC.md, "Price ranges"), so the
+    printed price never sits above the threshold it stands for. A value within float
+    rounding of a whole cent prints as that cent: 0.75 x 100 can be 74.99999999999999."""
+    if value is None:
+        return ""
+    cents = value * 100
+    nearest = round(cents)
+    return _money((nearest if at_most(nearest, cents) else floor(cents)) / 100)
+
+
+def _price_range(value: PriceRange | None, down: bool = False) -> str:
+    """SPEC.md, "Price ranges": "low to high", or one price when both ends print the
+    same. `down` rounds both ends down to the cent (the buy range)."""
+    if value is None:
+        return ""
+    show = _money_down if down else _money
+    low, high = show(value.low), show(value.high)
+    return high if low == high else f"{low} to {high}"
 
 
 def _plain(value: Any) -> Any:
@@ -37,7 +61,9 @@ def _environment() -> Environment:
         trim_blocks=True,
         lstrip_blocks=True,
     )
-    env.filters.update(money=_money, pct=_pct, plain=_plain)
+    env.filters.update(
+        money=_money, money_down=_money_down, pct=_pct, plain=_plain, price_range=_price_range
+    )
     return env
 
 
